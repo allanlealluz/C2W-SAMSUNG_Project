@@ -1,146 +1,157 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Feedback dos Alunos</title>
-    <link rel="icon" href="{{ url_for('static', filename='img/C2W.png') }}">
-    <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='/CSS/feedback_professor.css') }}">
-</head>
-<body>
-    <!-- Navbar -->
-    <nav class="navbar navbar-expand-lg navbar-light c2wColor">
-        <a class="navbar-brand text-light" href="#">C2W</a>
-        <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#navbarNav">
-            <span class="navbar-toggler-icon"></span>
-        </button>
-        <div class="collapse navbar-collapse" id="navbarNav">
-            <ul class="navbar-nav ml-auto">
-                <li class="nav-item"><a class="nav-link" href="/">Início</a></li>
-                <li class="nav-item"><a class="nav-link" href="/Criar_Aula">Criar Aula</a></li>
-                <li class="nav-item"><a class="nav-link" href="/dashboard_professor/avaliar_alunos">Avaliar Alunos</a></li>
-                <li class="nav-item"><a class="nav-link active" href="/dashboard_professor/feedbacks">Ver Feedbacks</a></li>
-                <li class="nav-item"><a class="nav-link" href="/dashboard_professor/analisar_desempenho">Desempenho</a></li>
-                <li class="nav-item"><a class="nav-link" href="/logout">Sair</a></li>
-            </ul>
+{% extends "app_base.html" %}
+
+{% block title %}Feedbacks · C2W{% endblock %}
+
+{% block page_title %}Feedbacks e previsões{% endblock %}
+{% block page_subtitle %}<p class="page-subtitle">Respostas dos alunos, médias e previsões geradas por IA.</p>{% endblock %}
+{% block page_actions %}
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('teacher.dashboard_professor') }}">← Dashboard</a>
+{% endblock %}
+
+{% block app_content %}
+<div class="stat-grid">
+    <div class="stat-card">
+        <span class="stat-label">Alunos com progresso</span>
+        <span class="stat-value">{{ total_alunos }}</span>
+    </div>
+    <div class="stat-card">
+        <span class="stat-label">Aulas com médias</span>
+        <span class="stat-value">{{ medias_por_aula|length }}</span>
+    </div>
+    <div class="stat-card">
+        <span class="stat-label">Alunos com previsão</span>
+        <span class="stat-value">{{ previsoes|length }}</span>
+    </div>
+</div>
+
+<section class="panel chart-panel">
+    <div class="panel-head"><h2>Progresso e previsão de notas</h2></div>
+    {% if plot_url %}
+        <img class="chart-img" src="{{ url_for('static', filename='images/' + plot_url) }}" alt="Gráfico de notas históricas e previstas">
+    {% else %}
+        <div class="empty-state">
+            <strong>Ainda não há notas suficientes.</strong>
+            <span>Avalie respostas dos alunos para gerar previsões.</span>
         </div>
-    </nav>
-    <main class="container mt-5">
-        <h1 class="text-center mb-4">Feedback dos Alunos</h1>
-        <section class="text-center mb-5">
-            <h3>Gráfico de Progresso dos Alunos</h3>
-            <div class="card shadow-sm">
-                <div class="card-body">
-                    <img src="{{ url_for('static', filename='images/performance_plot.png') }}" alt="Gráfico de Progresso" class="img-fluid">
-                </div>
-            </div>
-        </section>
-        <section>
-            <h3 class="mb-4">Feedback por Curso</h3>
-            <h4 class="mb-3">Respostas dos alunos</h4>
-            {% if feedbacks %}
-                {% for curso_nome, modulos in feedbacks.items() %}
-                    <div class="card shadow-sm">
-                        <div class="card-header c2wColor" data-toggle="collapse" href="#curso-{{ loop.index }}">
-                            {{ curso_nome }}
-                        </div>
-                        <div id="curso-{{ loop.index }}" class="collapse show">
-                            <div class="card-body">
-                                {% for modulo_nome, aulas in modulos.items() %}
-                                    <div class="container-fluid mb-3">
-                                        <h5 class="c2wColor p-2">{{ modulo_nome }}</h5>
-                                        {% for aula_id, respostas in aulas.items() %}
-                                            <div class="card mb-3">
-                                                <div class="card-header bg-dark text-white">{{ aula_id }}</div>
-                                                <div class="card-body">
-                                                    {% if respostas %}
-                                                        <ul class="list-group">
-                                                            {% for resposta in respostas %}
-                                                                <li class="list-group-item"><strong>{{ resposta['nome'] }}:</strong> {{ resposta['resposta'] }}</li>
-                                                            {% endfor %}
-                                                        </ul>
-                                                    {% else %}
-                                                        <p>Sem feedback disponível.</p>
-                                                    {% endif %}
-                                                </div>
-                                            </div>
-                                        {% endfor %}
-                                    </div>
-                                {% endfor %}
-                            </div>
-                        </div>
-                    </div>
-                {% endfor %}
-            {% else %}
-                <p class="text-muted">Nenhum feedback disponível.</p>
-            {% endif %}
-        </section>
-        <section class="mt-5">
-            <h3>Médias das Notas</h3>
-            <div class="row">
-                <div class="col-md-6">
-                    <h4>Por Aula</h4>
-                    <ul class="list-group">
-                        {% if medias_por_aula %}
-                            {% for aula, media in medias_por_aula.items() %}
-                                <li class="list-group-item d-flex justify-content-between align-items-center">
-                                    <strong>{{ aula }}</strong><span>{{ media | round(2) }}</span>
-                                </li>
-                            {% endfor %}
-                        {% else %}
-                            <p class="text-muted">Nenhuma média disponível.</p>
-                        {% endif %}
-                    </ul>
-                </div>
-                <div class="col-md-6">
-                    <h4>Por Módulo</h4>
-                    <ul class="list-group">
-                        {% if medias_por_curso %}
-                            {% for curso, topicos in medias_por_curso.items() %}
-                                <li class="list-group-item"><strong>{{ curso }}</strong>
-                                    <ul class="list-unstyled ml-3">
-                                        {% for topico, media in topicos.items() %}
-                                            <li><strong>{{ topico }}:</strong> {{ media | round(2) }}</li>
+    {% endif %}
+</section>
+
+{% if feedback_texto %}
+<section class="panel">
+    <div class="panel-head"><h2>Resumo gerado</h2></div>
+    <ul class="feedback-list">
+        {% for linha in feedback_texto %}
+            <li>{{ linha }}</li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}
+
+<section class="panel">
+    <div class="panel-head"><h2>Respostas por curso</h2></div>
+    {% for curso_nome, modulos in feedbacks.items() %}
+        <details class="accordion" {% if loop.first %}open{% endif %}>
+            <summary class="accordion-summary">
+                <h3>{{ curso_nome }}</h3>
+                <span class="badge badge-neutral">{{ modulos|length }} módulo{% if modulos|length != 1 %}s{% endif %}</span>
+            </summary>
+            <div class="accordion-body">
+                {% for modulo_nome, aulas in modulos.items() %}
+                    <div class="module-block">
+                        <h4 class="module-title">{{ modulo_nome }}</h4>
+                        {% for aula_titulo, respostas in aulas.items() %}
+                            <div class="response-group">
+                                <div class="response-group-head">
+                                    <strong>{{ aula_titulo }}</strong>
+                                    <span class="badge badge-neutral">{{ respostas|length }} resposta{% if respostas|length != 1 %}s{% endif %}</span>
+                                </div>
+                                {% if respostas %}
+                                    <ul class="answer-list">
+                                        {% for resposta in respostas %}
+                                            <li>
+                                                <span class="answer-author">{{ resposta['nome'] }}</span>
+                                                <span>{{ resposta['resposta'] }}</span>
+                                                {% if resposta['nota'] is not none %}
+                                                    <span class="badge badge-success">{{ resposta['nota'] }}</span>
+                                                {% else %}
+                                                    <span class="badge badge-warning">Sem nota</span>
+                                                {% endif %}
+                                            </li>
                                         {% endfor %}
                                     </ul>
-                                </li>
-                            {% endfor %}
-                        {% else %}
-                            <p class="text-muted">Nenhuma média disponível.</p>
-                        {% endif %}
-                    </ul>
-                </div>
+                                {% else %}
+                                    <p class="muted">Sem respostas para esta aula.</p>
+                                {% endif %}
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% endfor %}
             </div>
-        </section>
-        <section class="mt-5">
-            <h3>Previsões de Desempenho</h3>
-            <div class="card shadow-sm">
-                <div class="card-body">
-                    <ul class="list-group">
-                        {% if previsoes %}
-                            {% for aluno, dados in previsoes.items() %}
-                                <li class="list-group-item d-flex justify-content-between align-items-center">
-                                    <strong>{{ aluno }}</strong>
-                                    <span>Nota Prevista: <strong>{{ dados['proxima_nota'] | round(2) }}</strong></span>
-                                    <span>Classificação: {{ dados['classificacao'] }}</span>
-                                </li>
-                            {% endfor %}
-                        {% else %}
-                            <p class="text-muted">Nenhuma previsão disponível.</p>
-                        {% endif %}
-                    </ul>
-                </div>
-            </div>
-        </section>
-    </main>
-    <footer class="mt-5 text-center">
-        <p>&copy; 2024 C2W. Todos os direitos reservados.</p>
-    </footer>
+        </details>
+    {% else %}
+        <div class="empty-state"><strong>Nenhum feedback disponível.</strong></div>
+    {% endfor %}
+</section>
 
-    <script src="https://code.jquery.com/jquery-3.5.1.slim.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.9.2/dist/umd/popper.min.js"></script>
-    <script src="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/js/bootstrap.min.js"></script>
-</body>
-</html>
+<div class="two-col">
+    <section class="panel">
+        <div class="panel-head"><h2>Médias por aula</h2></div>
+        {% if medias_por_aula %}
+            <ul class="metric-list">
+                {% for aula, media in medias_por_aula.items() %}
+                    <li><span>{{ aula }}</span><strong>{{ media|round(2) }}</strong></li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="muted">Nenhuma média disponível.</p>
+        {% endif %}
+    </section>
+
+    <section class="panel">
+        <div class="panel-head"><h2>Médias por módulo</h2></div>
+        {% if medias_por_curso %}
+            {% for curso, modulos in medias_por_curso.items() %}
+                <div class="module-block">
+                    <h4 class="module-title">{{ curso }}</h4>
+                    <ul class="metric-list">
+                        {% for modulo, media in modulos.items() %}
+                            <li><span>{{ modulo }}</span><strong>{{ media|round(2) }}</strong></li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            {% endfor %}
+        {% else %}
+            <p class="muted">Nenhuma média disponível.</p>
+        {% endif %}
+    </section>
+</div>
+
+<section class="panel">
+    <div class="panel-head"><h2>Previsões de desempenho</h2></div>
+    {% if previsoes %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>Aluno</th><th>Nota prevista</th><th>Classificação</th><th>Tendência</th></tr></thead>
+                <tbody>
+                    {% for aluno, dados in previsoes.items() %}
+                        <tr>
+                            <td><strong>{{ aluno }}</strong></td>
+                            <td>{{ dados['proxima_nota']|round(2) }}</td>
+                            <td><span class="badge badge-neutral">{{ dados['classificacao'] }}</span></td>
+                            <td>
+                                {% if dados['decaimento_nota'] %}
+                                    <span class="badge badge-danger">Atenção ↓</span>
+                                {% else %}
+                                    <span class="badge badge-success">Estável ↑</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="empty-state"><strong>Nenhuma previsão disponível.</strong></div>
+    {% endif %}
+</section>
+{% endblock %}

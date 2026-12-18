@@ -1,384 +1,492 @@
+"""Camada de acesso ao banco de dados (SQLite).
+
+Todas as queries usam parâmetros vinculados (?) para evitar SQL injection.
+A conexão é criada uma vez por request e fechada no teardown do app.
+"""
 import sqlite3
-from flask import g
-import numpy as np
-DATABASE = 'database.db'
+from pathlib import Path
 
-def init_db():
-    with sqlite3.connect(DATABASE) as conn:
-        with open('schema.sql', 'r', encoding='utf-8') as f:
-            sql_script = f.read()
-        try:
-            conn.executescript(sql_script)
-            print("Banco de dados inicializado com sucesso!")
-        except sqlite3.Error as e:
-            print(f"Erro ao inicializar o banco de dados: {e}")
+from flask import current_app, g
 
-def get_db():
-    if 'db' not in g:
-        try:
-            g.db = sqlite3.connect(DATABASE)
-            g.db.row_factory = sqlite3.Row
-        except sqlite3.Error as e:
-            print(f"Erro ao conectar ao banco de dados: {e}")
-            return None
+
+# ---------------------------------------------------------------------------
+# Conexão
+# ---------------------------------------------------------------------------
+def get_db() -> sqlite3.Connection:
+    if "db" not in g:
+        g.db = sqlite3.connect(current_app.config["DATABASE"])
+        g.db.row_factory = sqlite3.Row
+        g.db.execute("PRAGMA foreign_keys = ON")
     return g.db
 
-def execute_query(query, params=None):
-    conn = sqlite3.connect('database.db')
-    cursor = conn.cursor()
-    try:
-        if params:
-            cursor.execute(query, params)
-        else:
-            cursor.execute(query)  
-        if query.strip().lower().startswith("select"):
-            result = cursor.fetchall()
-        else:
-            conn.commit()
-            result = cursor.lastrowid  
-        return result
-    except sqlite3.Error as e:
-        print(f"Erro ao executar query: {e}")
-        return None
-    finally:
-        cursor.close()
-        conn.close()
-        
-def create_user(nome, email, senha, tipo):
+
+def close_db(exception=None) -> None:
+    db = g.pop("db", None)
+    if db is not None:
+        db.close()
+
+
+def init_db() -> None:
     db = get_db()
-    if db is None:
-        return "erro"
-    try:
-        db.execute('INSERT INTO usuarios (nome, email, senha, tipo) VALUES (?, ?, ?, ?)', (nome, email, senha, tipo))
-        db.commit()
-    except sqlite3.Error as e:
-        print(f"Erro ao criar usuário: {e}")
+    schema_path = Path(current_app.root_path) / "schema.sql"
+    with open(schema_path, "r", encoding="utf-8") as schema_file:
+        db.executescript(schema_file.read())
+    _migrate_legacy_schema(db)
+    db.commit()
+
+
+def _migrate_legacy_schema(db: sqlite3.Connection) -> None:
+    """Adequa bancos criados pela versão antiga do projeto."""
+    colunas = [row[1] for row in db.execute("PRAGMA table_info(progresso_atividades)")]
+    if "modulo_id" in colunas and "section_id" not in colunas:
+        db.executescript(
+            """
+            ALTER TABLE progresso_atividades RENAME TO progresso_atividades_legacy;
+            CREATE TABLE progresso_atividades (
+                user_id INTEGER NOT NULL,
+                section_id INTEGER NOT NULL,
+                aula_id INTEGER NOT NULL,
+                completou BOOLEAN NOT NULL DEFAULT 0,
+                PRIMARY KEY (user_id, section_id, aula_id),
+                FOREIGN KEY (user_id) REFERENCES usuarios(id) ON DELETE CASCADE,
+                FOREIGN KEY (aula_id) REFERENCES aulas(id) ON DELETE CASCADE
+            );
+            INSERT OR IGNORE INTO progresso_atividades (user_id, section_id, aula_id, completou)
+                SELECT user_id, modulo_id, aula_id, completou FROM progresso_atividades_legacy;
+            DROP TABLE progresso_atividades_legacy;
+            """
+        )
+
+
+# ---------------------------------------------------------------------------
+# Usuários
+# ---------------------------------------------------------------------------
+def create_user(nome, email, senha_hash, tipo="aluno") -> int:
+    db = get_db()
+    cursor = db.execute(
+        "INSERT INTO usuarios (nome, email, senha, tipo) VALUES (?, ?, ?, ?)",
+        (nome, email, senha_hash, tipo),
+    )
+    db.commit()
+    return cursor.lastrowid
+
 
 def find_user(email):
     db = get_db()
-    if db is None:
-        return None
-    try:
-        return db.execute('SELECT * FROM usuarios WHERE email = ?', (email,)).fetchone()
-    except sqlite3.Error as e:
-        print(f"Erro ao buscar usuário: {e}")
-        return None
-
-def find_user_by_id(id):
-    db = get_db()
-    if db is None:
-        return None
-    try:
-        return db.execute('SELECT * FROM usuarios WHERE id = ?', (id,)).fetchone()
-    except sqlite3.Error as e:
-        print(f"Erro ao buscar usuário por ID: {e}")
-        return None
-
-def inserir_resposta(user_id, section, resposta, aula_id):
-    db = get_db()
-    if db is None:
-        return "erro"
-    try:
-        db.execute('INSERT INTO respostas (user_id, section, response, aula_id) VALUES (?, ?, ?, ?)', 
-                   (user_id, section, resposta, aula_id))
-        db.commit()
-    except sqlite3.Error as e:
-        print(f"Erro ao inserir resposta: {e}")
-        
-def inscrever_aluno_curso(aluno_id, curso_id):
-    db = get_db()
-    if db is None:
-        return "erro"
-    inscricao = db.execute(
-        "SELECT * FROM inscricoes WHERE aluno_id = ? AND curso_id = ?", 
-        (aluno_id, curso_id)
+    return db.execute(
+        "SELECT * FROM usuarios WHERE email = ? COLLATE NOCASE", (email,)
     ).fetchone()
 
-    if inscricao:
-        print("Aluno já inscrito neste curso.")
-        return "inscrito"
 
-    try:
-        db.execute(
-            "INSERT INTO inscricoes (aluno_id, curso_id) VALUES (?, ?)", 
-            (aluno_id, curso_id)
-        )
-        db.commit()
-        print("Inscrição realizada com sucesso!")
-        return "sucesso"
-    except sqlite3.Error as e:
-        print(f"Erro ao inscrever aluno no curso: {e}")
-        return "erro"
+def find_user_by_id(user_id):
+    db = get_db()
+    return db.execute("SELECT * FROM usuarios WHERE id = ?", (user_id,)).fetchone()
+
+
+def list_usuarios(include_admins=False):
+    db = get_db()
+    if include_admins:
+        return db.execute("SELECT id, nome, email, tipo FROM usuarios ORDER BY nome").fetchall()
+    return db.execute(
+        "SELECT id, nome, email, tipo FROM usuarios WHERE tipo != 'admin' ORDER BY nome"
+    ).fetchall()
+
+
+def update_usuario_tipo(user_id, tipo) -> None:
+    db = get_db()
+    db.execute("UPDATE usuarios SET tipo = ? WHERE id = ?", (tipo, user_id))
+    db.commit()
+
+
+def delete_usuario(user_id) -> None:
+    db = get_db()
+    db.execute("DELETE FROM usuarios WHERE id = ?", (user_id,))
+    db.commit()
+
+
+def count_usuarios_por_tipo() -> dict:
+    db = get_db()
+    rows = db.execute("SELECT tipo, COUNT(*) AS total FROM usuarios GROUP BY tipo").fetchall()
+    return {row["tipo"]: row["total"] for row in rows}
+
+
+# ---------------------------------------------------------------------------
+# Cursos, módulos e aulas
+# ---------------------------------------------------------------------------
+def get_cursos():
+    return get_db().execute("SELECT * FROM cursos ORDER BY nome").fetchall()
+
+
+def get_curso_by_id(curso_id):
+    return get_db().execute("SELECT * FROM cursos WHERE id = ?", (curso_id,)).fetchone()
+
+
+def create_curso(nome, descricao, imagem=None) -> int:
+    db = get_db()
+    cursor = db.execute(
+        "INSERT INTO cursos (nome, descricao, imagem) VALUES (?, ?, ?)",
+        (nome, descricao, imagem),
+    )
+    db.commit()
+    return cursor.lastrowid
+
+
+def update_curso(curso_id, nome, descricao) -> None:
+    db = get_db()
+    db.execute("UPDATE cursos SET nome = ?, descricao = ? WHERE id = ?", (nome, descricao, curso_id))
+    db.commit()
+
+
+def delete_curso(curso_id) -> None:
+    db = get_db()
+    db.execute("DELETE FROM cursos WHERE id = ?", (curso_id,))
+    db.commit()
+
+
+def get_modulos_by_curso_id(curso_id):
+    return get_db().execute(
+        "SELECT id, titulo, descricao, curso_id FROM modulos WHERE curso_id = ? ORDER BY id",
+        (curso_id,),
+    ).fetchall()
+
+
+def criar_modulos(curso_id, titulo, descricao, professor_id) -> int:
+    db = get_db()
+    cursor = db.execute(
+        "INSERT INTO modulos (curso_id, titulo, descricao, professor_id) VALUES (?, ?, ?, ?)",
+        (curso_id, titulo, descricao, professor_id),
+    )
+    db.commit()
+    return cursor.lastrowid
+
 
 def get_aulas_por_modulo(modulo_id):
-    db = get_db()
-    return db.execute('SELECT * FROM aulas WHERE modulo_id = ?', (modulo_id,)).fetchall()
+    return get_db().execute(
+        "SELECT * FROM aulas WHERE modulo_id = ? ORDER BY id", (modulo_id,)
+    ).fetchall()
 
-def atualizar_progresso_atividade(user_id, modulo_id, aula_id, completou):
-    db = get_db()
-    if db is None:
-        return "erro"
-    try:
-        db.execute('INSERT OR REPLACE INTO progresso_atividades (user_id, modulo_id, aula_id, completou) VALUES (?, ?, ?, ?)', 
-                   (user_id, modulo_id, aula_id, completou))
-        db.commit()
-    except sqlite3.Error as e:
-        print(f"Erro ao atualizar progresso: {e}")
 
-def atualizar_progresso_curso(user_id, curso_id, progresso):
-    db = get_db()
-    if db is None:
-        return "erro"
-    try:
-        db.execute('INSERT OR REPLACE INTO progresso_cursos (user_id, curso_id, progresso) VALUES (?, ?, ?)', 
-                   (user_id, curso_id, progresso))
-        db.commit()
-    except sqlite3.Error as e:
-        print(f"Erro ao atualizar progresso do curso: {e}")
+def get_aula(aula_id):
+    return get_db().execute("SELECT * FROM aulas WHERE id = ?", (aula_id,)).fetchone()
 
-def get_progresso_por_aula(aula_id):
-    db = get_db()
-    try:
-        return db.execute('''
-            SELECT usuarios.nome, progresso_aulas.concluida
-            FROM progresso_aulas
-            JOIN usuarios ON progresso_aulas.user_id = usuarios.id
-            WHERE progresso_aulas.aula_id = ?
-        ''', (aula_id,)).fetchall()
-    except sqlite3.Error as e:
-        print(f"Erro ao buscar progresso: {e}")
-        return None
-def get_modulos_by_professor(professor_id):
-    db = get_db()
-    try:
-        modulos = db.execute('''
-            SELECT id, titulo
-            FROM modulos
-            WHERE professor_id = ?
-        ''', (professor_id,)).fetchall()
-        return modulos
-    except sqlite3.Error as e:
-        print(f"Erro ao buscar módulos: {e}")
-        return []
 
-def update_nota_resposta(resposta_id, nota):
+def criar_aula(modulo_id, curso_id, titulo, descricao, conteudo_nome, perguntas, arquivo):
     db = get_db()
     try:
-        db.execute('UPDATE respostas SET nota = ? WHERE id = ?', (nota, resposta_id))
-        db.commit()
-    except sqlite3.Error as e:
-        print(f"Erro ao atualizar nota: {e}")
-        print(f"Erro ao atualizar progresso: {e}")
-
-def create_module(curso_id, titulo, descricao):
-    db = get_db()
-    try:
-        db.execute('INSERT INTO modulos (curso_id, titulo, descricao) VALUES (?, ?, ?)', (curso_id, titulo, descricao))
-        db.commit()
-    except sqlite3.Error as e:
-        print(f"Erro ao criar módulo: {e}")
-
-def criar_aula(modulo_id,curso_id, titulo, descricao, conteudo_nome, perguntas, arquivo):
-    db = get_db()
-    if db is None:
-        return None
-    try:
-        db.execute('INSERT INTO aulas (modulo_id,curso_id, titulo, descricao, conteudo_nome, arquivo) VALUES (?, ?, ?,?, ?, ?)',
-                   (modulo_id,curso_id, titulo, descricao, conteudo_nome, arquivo))
-        aula_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
-        
+        cursor = db.execute(
+            """INSERT INTO aulas (modulo_id, curso_id, titulo, descricao, conteudo_nome, arquivo)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (modulo_id, curso_id, titulo, descricao, conteudo_nome, arquivo),
+        )
+        aula_id = cursor.lastrowid
         for pergunta in perguntas:
-            db.execute('INSERT INTO perguntas (aula_id, texto) VALUES (?, ?)', (aula_id, pergunta))
-        
+            pergunta = (pergunta or "").strip()
+            if pergunta:
+                db.execute("INSERT INTO perguntas (aula_id, texto) VALUES (?, ?)", (aula_id, pergunta))
         db.commit()
-        print("Aula e perguntas criadas com sucesso!")
-    except sqlite3.Error as e:
+        return aula_id
+    except sqlite3.Error:
         db.rollback()
-        print(f"Erro ao criar aula: {e}")
-        return None
-def criar_modulos(curso_id, titulo, descricao, professor_id):
-    db = get_db()
-    try:
-        db.execute('''
-            INSERT INTO modulos (curso_id, titulo, descricao, professor_id)
-            VALUES (?, ?, ?, ?)
-        ''', (curso_id, titulo, descricao, professor_id))
-        db.commit()
-        print("Módulo criado com sucesso!")
+        raise
 
-    except sqlite3.Error as e:
-        print(f"Erro ao criar módulo: {e}")
-        db.rollback()
-def get_cursos():
-    db = get_db()
-    cursos = db.execute('SELECT * FROM cursos').fetchall()
-    return cursos
-def get_modulos_by_curso_id(curso_id):
-    db = get_db()
-    curso = db.execute('SELECT id,titulo,descricao, curso_id FROM modulos WHERE curso_id = ?', (curso_id,)).fetchall()
-    return curso
-def get_aulas(user_id):
-    db = get_db()
-    aula = db.execute('''SELECT aulas.id, aulas.titulo, aulas.descricao, aulas.conteudo_nome, aulas.arquivo 
-                         FROM aulas 
-                         LEFT JOIN progresso_aulas 
-                         ON aulas.id = progresso_aulas.aula_id AND progresso_aulas.user_id = ?
-                         WHERE progresso_aulas.id IS NULL
-                         ORDER BY aulas.id''', (user_id,)).fetchone()
-    
-    return aula
 
-def verificar_tabelas():
+def get_modulos_com_aulas(curso_id, user_id):
+    """Monta a árvore módulo → aulas com o status de conclusão do aluno."""
     db = get_db()
-    if db is None:
-        print("Erro ao conectar ao banco de dados para verificar as tabelas.")
-        return
-    try:
-        tabelas = db.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()
-        print("Tabelas encontradas:", [tabela["name"] for tabela in tabelas])
-    except sqlite3.Error as e:
-        print(f"Erro ao verificar tabelas: {e}")
-        
-def get_aulas_by_professor(user_id, topico=None):
+    modulos = get_modulos_by_curso_id(curso_id)
+    resultado = []
+    for modulo in modulos:
+        aulas = db.execute(
+            """
+            SELECT a.id, a.titulo, a.descricao,
+                   CASE WHEN pa.concluida = 1 THEN 'Concluída' ELSE 'Não concluída' END AS status_conclusao
+            FROM aulas a
+            LEFT JOIN progresso_aulas pa ON a.id = pa.aula_id AND pa.user_id = ?
+            WHERE a.modulo_id = ?
+            ORDER BY a.id
+            """,
+            (user_id, modulo["id"]),
+        ).fetchall()
+        resultado.append({"modulo": modulo, "aulas": aulas})
+    return resultado
+
+
+# ---------------------------------------------------------------------------
+# Matrículas
+# ---------------------------------------------------------------------------
+def get_cursos_inscritos(aluno_id):
+    return get_db().execute(
+        """
+        SELECT c.id, c.nome, c.descricao, c.imagem
+        FROM cursos c
+        JOIN inscricoes i ON c.id = i.curso_id
+        WHERE i.aluno_id = ?
+        ORDER BY c.nome
+        """,
+        (aluno_id,),
+    ).fetchall()
+
+
+def get_cursos_disponiveis(aluno_id):
+    return get_db().execute(
+        """
+        SELECT c.id, c.nome, c.descricao, c.imagem
+        FROM cursos c
+        LEFT JOIN inscricoes i ON c.id = i.curso_id AND i.aluno_id = ?
+        WHERE i.id IS NULL
+        ORDER BY c.nome
+        """,
+        (aluno_id,),
+    ).fetchall()
+
+
+def inscrever_aluno_curso(aluno_id, curso_id) -> str:
     db = get_db()
-    if db is None:
-        print("Erro ao conectar ao banco de dados para verificar as tabelas.")
-        return
-    try:
-        return db.execute("""
-        SELECT a.* 
-        FROM aulas a
-        JOIN modulos m ON a.modulo_id = m.id
-        JOIN cursos c ON a.curso_id = c.id
-        WHERE c.professor_id = ?
-    """, (user_id,)).fetchall()
-    except sqlite3.Error as e:
-        print(f"Erro ao verificar tabelas: {e}")
-    return None
+    if not get_curso_by_id(curso_id):
+        return "inexistente"
+    inscricao = db.execute(
+        "SELECT 1 FROM inscricoes WHERE aluno_id = ? AND curso_id = ?", (aluno_id, curso_id)
+    ).fetchone()
+    if inscricao:
+        return "inscrito"
+    db.execute(
+        "INSERT INTO inscricoes (aluno_id, curso_id) VALUES (?, ?)", (aluno_id, curso_id)
+    )
+    db.commit()
+    return "sucesso"
+
+
+# ---------------------------------------------------------------------------
+# Perguntas e respostas
+# ---------------------------------------------------------------------------
+def get_perguntas_by_aula(aula_id):
+    return get_db().execute(
+        "SELECT id, texto FROM perguntas WHERE aula_id = ? ORDER BY id", (aula_id,)
+    ).fetchall()
+
+
+def get_pergunta_by_id(pergunta_id):
+    return get_db().execute("SELECT * FROM perguntas WHERE id = ?", (pergunta_id,)).fetchone()
+
+
+def get_respostas_aluno_aula(aluno_id, aula_id):
+    return get_db().execute(
+        "SELECT pergunta_id, resposta FROM respostas WHERE user_id = ? AND aula_id = ?",
+        (aluno_id, aula_id),
+    ).fetchall()
+
+
+def resposta_existe(aluno_id, pergunta_id, aula_id) -> bool:
+    return (
+        get_db()
+        .execute(
+            "SELECT 1 FROM respostas WHERE user_id = ? AND pergunta_id = ? AND aula_id = ?",
+            (aluno_id, pergunta_id, aula_id),
+        )
+        .fetchone()
+        is not None
+    )
+
+
+def inserir_resposta(aluno_id, pergunta_id, resposta, aula_id) -> None:
+    db = get_db()
+    db.execute(
+        "INSERT INTO respostas (user_id, pergunta_id, resposta, aula_id) VALUES (?, ?, ?, ?)",
+        (aluno_id, pergunta_id, resposta, aula_id),
+    )
+
+
 def get_respostas_by_aula(aula_id):
-    db = get_db()
-    return db.execute('''
-        SELECT r.user_id, u.nome, r.resposta,r.nota
+    return get_db().execute(
+        """
+        SELECT r.id, r.user_id, u.nome, r.resposta, r.nota
         FROM respostas r
         JOIN usuarios u ON r.user_id = u.id
         WHERE r.aula_id = ?
-    ''', (aula_id,)).fetchall()
-
-def get_resposta_by_aluno_aula(aluno_id, aula_id):
-    db = get_db()
-    return db.execute('''
-        SELECT r.user_id, u.nome, r.resposta
-        FROM respostas r
-        JOIN usuarios u ON r.user_id = u.id
-        WHERE r.aula_id = ? AND r.user_id = ?
-    ''', (aula_id, aluno_id)).fetchone()
+        ORDER BY u.nome
+        """,
+        (aula_id,),
+    ).fetchall()
 
 
-def get_alunos():
-    db = get_db()
-    return db.execute("SELECT * FROM usuarios where tipo != 'professor' and tipo != 'admin'").fetchall()
-def get_perguntas_by_id(id):
-    db = get_db()
-    return db.execute("SELECT * FROM perguntas where id = ?",(id,)).fetchall()
 def resp_aluno(aluno_id):
-      db = get_db()
-      return db.execute("SELECT * FROM respostas where user_id = ?", (aluno_id,)).fetchall()
+    return get_db().execute(
+        "SELECT * FROM respostas WHERE user_id = ? ORDER BY id", (aluno_id,)
+    ).fetchall()
+
+
+def update_nota_resposta(resposta_id, nota) -> None:
+    db = get_db()
+    db.execute("UPDATE respostas SET nota = ? WHERE id = ?", (nota, resposta_id))
+    db.commit()
+
+
+# ---------------------------------------------------------------------------
+# Progresso
+# ---------------------------------------------------------------------------
+def registrar_progresso_atividade(user_id, section_id, aula_id, completou=1) -> None:
+    db = get_db()
+    db.execute(
+        """
+        INSERT INTO progresso_atividades (user_id, section_id, aula_id, completou)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(user_id, section_id, aula_id) DO UPDATE SET completou = excluded.completou
+        """,
+        (user_id, section_id, aula_id, completou),
+    )
+    db.commit()
+
+
+def atualizar_conclusao_aula(user_id, aula_id) -> bool:
+    """Conclui a aula quando o conteúdo foi visto e todas as perguntas respondidas."""
+    db = get_db()
+    conteudo_visto = db.execute(
+        """SELECT 1 FROM progresso_atividades
+           WHERE user_id = ? AND aula_id = ? AND section_id = 1 AND completou = 1""",
+        (user_id, aula_id),
+    ).fetchone()
+    total_perguntas = db.execute(
+        "SELECT COUNT(*) FROM perguntas WHERE aula_id = ?", (aula_id,)
+    ).fetchone()[0]
+    respondidas = db.execute(
+        "SELECT COUNT(DISTINCT pergunta_id) FROM respostas WHERE user_id = ? AND aula_id = ?",
+        (user_id, aula_id),
+    ).fetchone()[0]
+
+    if conteudo_visto and respondidas >= total_perguntas:
+        db.execute(
+            """
+            INSERT INTO progresso_aulas (user_id, aula_id, concluida) VALUES (?, ?, 1)
+            ON CONFLICT(user_id, aula_id) DO UPDATE SET concluida = 1
+            """,
+            (user_id, aula_id),
+        )
+        db.commit()
+        return True
+    return False
+
+
+def marcar_aula_concluida(user_id, aula_id) -> bool:
+    db = get_db()
+    if db.execute(
+        "SELECT 1 FROM progresso_aulas WHERE user_id = ? AND aula_id = ? AND concluida = 1",
+        (user_id, aula_id),
+    ).fetchone():
+        return False
+    db.execute(
+        """
+        INSERT INTO progresso_aulas (user_id, aula_id, concluida) VALUES (?, ?, 1)
+        ON CONFLICT(user_id, aula_id) DO UPDATE SET concluida = 1
+        """,
+        (user_id, aula_id),
+    )
+    db.commit()
+    return True
+
 
 def get_progresso_by_aula(aula_id):
-    db = get_db()
-    try:
-        return db.execute('''
-            SELECT usuarios.nome, progresso_aulas.concluida
-            FROM progresso_aulas
-            JOIN usuarios ON progresso_aulas.user_id = usuarios.id
-            WHERE progresso_aulas.aula_id = ?
-        ''', (aula_id,)).fetchall()
-    except sqlite3.Error as e:
-        print(f"Erro ao buscar progresso: {e}")
-        return None
+    return get_db().execute(
+        """
+        SELECT u.nome, pa.concluida
+        FROM progresso_aulas pa
+        JOIN usuarios u ON pa.user_id = u.id
+        WHERE pa.aula_id = ?
+        ORDER BY u.nome
+        """,
+        (aula_id,),
+    ).fetchall()
 
-def update_nota_resposta(resposta_id, nota):
-    db = get_db()
-    try:
-        db.execute('''
-            UPDATE respostas
-            SET nota = ?
-            WHERE id = ?
-        ''', (nota, resposta_id))
-        db.commit()
-    except sqlite3.Error as e:
-        print(f"Erro ao atualizar nota: {e}") 
 
-def Adicionar_nota(aula_id, aluno_id, nota):
+def get_progresso_aluno_detalhado(aluno_id) -> dict:
+    """Estrutura de cursos → módulos → aulas usada na página de progresso."""
     db = get_db()
-    try:
-        db.execute('''
-            UPDATE respostas
-            SET nota = ?
-            WHERE aula_id = ? AND user_id = ?
-        ''', (nota, aula_id, aluno_id))
-        db.commit()
-    except sqlite3.Error as e:
-        print(f"Erro ao atualizar nota: {e}")
+    resultado = {"cursos": {}}
+    cursos = db.execute(
+        """
+        SELECT c.id, c.nome FROM cursos c
+        JOIN inscricoes i ON i.curso_id = c.id
+        WHERE i.aluno_id = ?
+        ORDER BY c.nome
+        """,
+        (aluno_id,),
+    ).fetchall()
+
+    for curso in cursos:
+        curso_data = {"modulos": {}, "media_curso": 0}
+        modulos = db.execute(
+            "SELECT id, titulo FROM modulos WHERE curso_id = ? ORDER BY id", (curso["id"],)
+        ).fetchall()
+        total_media_modulos = 0
+
+        for modulo in modulos:
+            modulo_data = {"aulas": {}, "media_modulo": 0}
+            aulas = db.execute(
+                "SELECT id, titulo FROM aulas WHERE modulo_id = ? ORDER BY id", (modulo["id"],)
+            ).fetchall()
+            total_media_aulas = 0
+
+            for aula in aulas:
+                progresso = db.execute(
+                    """
+                    SELECT pa.concluida, AVG(r.nota) AS nota
+                    FROM progresso_aulas pa
+                    LEFT JOIN respostas r ON r.aula_id = pa.aula_id AND r.user_id = pa.user_id
+                    WHERE pa.aula_id = ? AND pa.user_id = ?
+                    GROUP BY pa.user_id, pa.aula_id, pa.concluida
+                    """,
+                    (aula["id"], aluno_id),
+                ).fetchone()
+                nota = progresso["nota"] if progresso and progresso["nota"] is not None else 0
+                concluida = "Concluída" if progresso and progresso["concluida"] else "Não concluída"
+                modulo_data["aulas"][aula["titulo"]] = {"nota": round(nota, 2), "concluida": concluida}
+                total_media_aulas += nota
+
+            if aulas:
+                modulo_data["media_modulo"] = round(total_media_aulas / len(aulas), 2)
+            curso_data["modulos"][modulo["titulo"]] = modulo_data
+            total_media_modulos += modulo_data["media_modulo"]
+
+        if modulos:
+            curso_data["media_curso"] = round(total_media_modulos / len(modulos), 2)
+        resultado["cursos"][curso["nome"]] = curso_data
+
+    return resultado
+
+
+# ---------------------------------------------------------------------------
+# Consultas para relatórios
+# ---------------------------------------------------------------------------
+def get_alunos():
+    return get_db().execute(
+        "SELECT * FROM usuarios WHERE tipo = 'aluno' ORDER BY nome"
+    ).fetchall()
+
+
 def get_student_scores():
-    db = get_db() 
-    if db is None:
-        return []
-     
-    cursor = db.cursor()
-    query = """
-    SELECT 
-        r.user_id, 
-        u.nome, 
-        r.nota, 
-        pa.concluida,  -- Status de conclusão da aula
-        a.titulo AS aula_conteudo
-    FROM 
-        respostas r
+    return get_db().execute(
+        """
+        SELECT r.user_id, u.nome, r.nota, pa.concluida, a.titulo
+        FROM respostas r
         JOIN aulas a ON r.aula_id = a.id
         JOIN usuarios u ON r.user_id = u.id
-        JOIN progresso_aulas pa ON pa.user_id = u.id AND pa.aula_id = a.id;
-    """
-    
-    cursor.execute(query)
-    scores = cursor.fetchall()
-    alunos_data = []
-    for aluno_id, nome, nota, concluida, aula in scores:
-        progresso = 1 if concluida else 0 
-        alunos_data.append((aluno_id, nome, nota, progresso, aula))
+        LEFT JOIN progresso_aulas pa ON pa.user_id = u.id AND pa.aula_id = a.id
+        ORDER BY u.nome, a.id
+        """
+    ).fetchall()
 
-    return alunos_data
 
 def get_student_scores_by_module():
-    conn = get_db()
-    cursor = conn.cursor()
-    query = """
-    SELECT 
-        r.user_id, 
-        u.nome, 
-        r.nota, 
-        a.titulo AS aula_nome, 
-        m.titulo AS modulo_nome, 
-        c.nome AS curso_nome
-    FROM 
-        respostas r
+    return get_db().execute(
+        """
+        SELECT r.user_id, u.nome, r.nota,
+               a.titulo AS aula_nome,
+               m.titulo AS modulo_nome,
+               c.nome AS curso_nome
+        FROM respostas r
         JOIN aulas a ON r.aula_id = a.id
         JOIN modulos m ON a.modulo_id = m.id
         JOIN cursos c ON m.curso_id = c.id
         JOIN usuarios u ON r.user_id = u.id
-    ORDER BY c.nome, m.titulo, a.titulo;
-    """
-    
-    cursor.execute(query)
-    scores = cursor.fetchall()
-    
-    alunos_data = []
-    for aluno_id, nome, nota, aula_nome, modulo_nome, curso_nome in scores:
-        alunos_data.append((aluno_id, nome, nota, aula_nome, modulo_nome, curso_nome))
-
-    conn.close()
-    return alunos_data
-
-
-if __name__ == '__main__':
-    init_db()
+        ORDER BY c.nome, m.titulo, a.titulo
+        """
+    ).fetchall()

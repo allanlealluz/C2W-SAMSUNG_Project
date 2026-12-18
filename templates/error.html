@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+
+{% block title %}{{ code }} · C2W{% endblock %}
+
+{% block content %}
+<section class="error-section">
+    <div class="container">
+        <div class="error-card">
+            <span class="error-code">{{ code }}</span>
+            <h1>{% if code == 404 %}Página não encontrada{% elif code == 403 %}Acesso negado{% elif code == 400 %}Requisição inválida{% else %}Algo deu errado{% endif %}</h1>
+            <p>{{ message }}</p>
+            <div class="error-actions">
+                <a class="btn btn-primary" href="{{ url_for('auth.index') }}">Voltar ao início</a>
+                {% if session.get('user') %}
+                    <a class="btn btn-ghost" href="{{ url_for('auth.logout') }}">Sair</a>
+                {% else %}
+                    <a class="btn btn-ghost" href="{{ url_for('auth.login') }}">Fazer login</a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

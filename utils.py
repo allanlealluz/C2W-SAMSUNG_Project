@@ -1,79 +1,100 @@
+"""Análises de IA e geração de gráficos para o painel do professor."""
+import uuid
+from collections import defaultdict
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 from sklearn.cluster import KMeans
 from sklearn.linear_model import LinearRegression
-import matplotlib
-matplotlib.use('Agg')
-from collections import defaultdict
+
+IMAGES_DIR = Path(__file__).resolve().parent / "static" / "images"
+
+
+def _plot_filename(prefix: str) -> str:
+    IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+    return f"{prefix}_{uuid.uuid4().hex[:10]}.png"
+
+
+def classificar_aluno(notas) -> str:
+    media_nota = np.mean(notas) if notas else 0
+    if media_nota < 5:
+        return "Baixas Notas"
+    if media_nota < 7:
+        return "Notas Médias"
+    return "Altas Notas"
+
 
 def kmeans_clustering(alunos_data):
-    notas = np.array([nota for _, _, nota, _, _, _ in alunos_data if isinstance(nota, (int, float))]).reshape(-1, 1)
+    notas = np.array(
+        [float(nota) for _, _, nota, _, _, _ in alunos_data if isinstance(nota, (int, float))]
+    ).reshape(-1, 1)
 
     if notas.size == 0:
         return None, None, None
 
-    num_clusters = min(3, len(set(notas.flatten())))
+    num_clusters = min(3, len(notas), len(set(notas.flatten())))
+    if num_clusters < 1:
+        return None, None, None
+
     kmeans = KMeans(n_clusters=num_clusters, random_state=0, n_init=10)
-
     labels = kmeans.fit_predict(notas)
-    centroids = kmeans.cluster_centers_
+    return notas, labels, kmeans.cluster_centers_
 
-    return notas, labels, centroids
 
 def generate_cluster_plot(X, labels, centroids, alunos_data):
-    plt.figure(figsize=(16, 12))
+    plt.figure(figsize=(14, 10))
     cursos_modulos = defaultdict(list)
     for aluno in alunos_data:
         if len(aluno) < 6:
             continue
-        curso = aluno[5]
-        modulo = aluno[4]
+        curso, modulo = aluno[5], aluno[4]
         if modulo not in cursos_modulos[curso]:
             cursos_modulos[curso].append(modulo)
+
     cursos_modulos_indices = {}
     index = 0
     for curso, modulos in sorted(cursos_modulos.items()):
         for modulo in sorted(modulos):
             cursos_modulos_indices[(curso, modulo)] = index
             index += 1
-    unique_alunos = sorted(set(aluno[1] for aluno in alunos_data))
-    colors = plt.cm.viridis(np.linspace(0, 1, len(unique_alunos)))  
+
+    unique_alunos = sorted({aluno[1] for aluno in alunos_data})
+    colors = plt.cm.viridis(np.linspace(0, 1, max(len(unique_alunos), 1)))
     aluno_colors = {nome: colors[i] for i, nome in enumerate(unique_alunos)}
-    jitter_strength_y = 0.1  
-    notas_por_aluno = defaultdict(list)
+    rng = np.random.default_rng(42)
 
     for aluno in alunos_data:
-        if len(aluno) < 6:
+        if len(aluno) < 6 or aluno[2] is None:
             continue
+        nome, nota, modulo, curso = aluno[1], aluno[2], aluno[4], aluno[5]
+        y_pos = cursos_modulos_indices[(curso, modulo)]
+        y_pos += rng.uniform(-0.1, 0.1)
+        plt.scatter(
+            float(nota), y_pos, color=aluno_colors[nome], marker="o",
+            edgecolor="k", s=100, alpha=0.7,
+        )
 
-        nome = aluno[1]  
-        nota = aluno[2] 
-        modulo = aluno[4]  
-        curso = aluno[5]  
-        notas_por_aluno[nome].append((nota, modulo, curso)) 
-    for aluno, notas in notas_por_aluno.items():
-        for nota, modulo, curso in notas:
-            y_pos = cursos_modulos_indices[(curso, modulo)]
-            x_pos = float(nota)
-            y_pos += np.random.uniform(-jitter_strength_y, jitter_strength_y)
-            plt.scatter(x_pos, y_pos, color=aluno_colors[aluno], marker='o', edgecolor='k', s=100, alpha=0.7)
     for aluno, color in aluno_colors.items():
-        plt.scatter([], [], color=color, label=aluno, marker='o', s=100)
-    plt.legend(title="Alunos", loc="upper right", bbox_to_anchor=(1.10, 1))
-    plt.title('Notas dos Alunos por Cursos e Módulos')
-    plt.xlabel('Notas')
-    plt.ylabel('Cursos e Módulos')
-    y_labels = [f"{curso} - {modulo}" for curso, modulo in sorted(cursos_modulos_indices.keys())]
+        plt.scatter([], [], color=color, label=aluno, marker="o", s=100)
+
+    plt.legend(title="Alunos", loc="upper right", bbox_to_anchor=(1.12, 1))
+    plt.title("Notas dos Alunos por Curso e Módulo")
+    plt.xlabel("Notas")
+    plt.ylabel("Cursos e Módulos")
+    y_labels = [f"{curso} - {modulo}" for curso, modulo in sorted(cursos_modulos_indices)]
     plt.yticks(range(len(y_labels)), y_labels)
-
     plt.xlim(0, 11)
-    plt.grid(True, linestyle='--', linewidth=0.5)
+    plt.grid(True, linestyle="--", linewidth=0.5)
 
-    plot_path = 'static/images/cluster_plot.png'
-    plt.savefig(plot_path, bbox_inches='tight')
+    filename = _plot_filename("cluster_plot")
+    plt.savefig(IMAGES_DIR / filename, bbox_inches="tight")
     plt.close()
+    return filename
 
-    return 'cluster_plot.png'
 
 def generate_student_performance_plot(alunos_data):
     if not alunos_data or not isinstance(alunos_data, list):
@@ -81,169 +102,138 @@ def generate_student_performance_plot(alunos_data):
 
     notas_por_aluno = defaultdict(float)
     contagem_por_aluno = defaultdict(int)
-
     for aluno in alunos_data:
-        nota = aluno[2]
-        nome = aluno[1]
-
-        try:
-            nota = float(nota)
-        except ValueError:
-            raise ValueError(f"A nota '{nota}' para o aluno '{nome}' não é um número válido.")
-
+        nota, nome = aluno[2], aluno[1]
+        if nota is None:
+            continue
+        nota = float(nota)
         notas_por_aluno[nome] += nota
         contagem_por_aluno[nome] += 1
 
-    alunos_nomes = list(notas_por_aluno.keys())
-    alunos_notas = [notas_por_aluno[nome] / contagem_por_aluno[nome] for nome in alunos_nomes]
+    if not notas_por_aluno:
+        raise ValueError("Não há notas válidas para gerar o gráfico.")
 
+    alunos_nomes = list(notas_por_aluno)
+    alunos_notas = [notas_por_aluno[nome] / contagem_por_aluno[nome] for nome in alunos_nomes]
     alunos_data_sorted = sorted(zip(alunos_nomes, alunos_notas), key=lambda x: x[1], reverse=True)
     alunos_nomes_sorted, alunos_notas_sorted = zip(*alunos_data_sorted)
 
     fig, ax = plt.subplots(figsize=(10, 6))
-    ax.barh(alunos_nomes_sorted, alunos_notas_sorted, color='skyblue')
-    ax.set_xlabel('Notas (Média)')
-    ax.set_ylabel('Alunos')
-    ax.set_title('Desempenho dos Alunos (Média das Notas)')
-
+    ax.barh(alunos_nomes_sorted, alunos_notas_sorted, color="#5b5bd6")
+    ax.set_xlabel("Notas (Média)")
+    ax.set_ylabel("Alunos")
+    ax.set_title("Desempenho dos Alunos (Média das Notas)")
     for index, value in enumerate(alunos_notas_sorted):
-        ax.text(value, index, f"{value:.2f}")
+        ax.text(value, index, f" {value:.2f}", va="center")
 
-    student_performance_plot_path = 'static/images/Performance.png'
-    plt.savefig(student_performance_plot_path)
+    filename = _plot_filename("performance_alunos")
+    fig.tight_layout()
+    plt.savefig(IMAGES_DIR / filename)
     plt.close()
+    return filename
 
-    return 'Performance.png'
 
 def generate_performance_plot(alunos_data, previsoes):
     plt.figure(figsize=(10, 6))
-
-    cores = plt.cm.viridis(np.linspace(0, 1, len(alunos_data)))
-
+    cores = plt.cm.viridis(np.linspace(0, 1, max(len(alunos_data), 1)))
     max_aulas = 0
-    notas = [
-        nota if nota is not None else 0
-        for aluno, dados in alunos_data.items()
-        for entry in dados['historico']
-        for nota in [entry['nota']]
-    ]
+
     for i, (nome, dados) in enumerate(alunos_data.items()):
-        
-        notas = [entry['nota'] for entry in dados['historico']]
+        notas = [entry["nota"] if entry["nota"] is not None else 0 for entry in dados["historico"]]
         max_aulas = max(max_aulas, len(notas))
         cor_aluno = cores[i]
-        plt.plot(notas, color=cor_aluno, marker='o', label=f'{nome} (Real)', alpha=0.7)
+        plt.plot(notas, color=cor_aluno, marker="o", label=f"{nome} (Real)", alpha=0.7)
 
         if nome in previsoes:
-            previsao = previsoes[nome]
-            plt.scatter(len(notas), previsao['proxima_nota'],
-                        color=cor_aluno, marker='x', s=100, label=f'{nome} (Previsto)', alpha=1)
+            plt.scatter(
+                len(notas), previsoes[nome]["proxima_nota"], color=cor_aluno,
+                marker="x", s=100, label=f"{nome} (Previsto)", alpha=1,
+            )
 
-    plt.title('Desempenho dos Alunos: Notas Históricas e Previstas')
-    plt.xlabel('Respostas')
-    plt.ylabel('Notas')
+    plt.title("Desempenho dos Alunos: Notas Históricas e Previstas")
+    plt.xlabel("Respostas")
+    plt.ylabel("Notas")
     plt.xticks(range(max_aulas + 1))
     plt.xlim(-0.5, max_aulas + 0.5)
     plt.ylim(0, 10.5)
     plt.legend()
     plt.grid()
 
-    plot_url = 'static/images/performance_plot.png'
-    plt.savefig(plot_url)
+    filename = _plot_filename("performance_plot")
+    plt.savefig(IMAGES_DIR / filename)
     plt.close()
-
-    return "performance_plot.png"
-
+    return filename
 
 
 def prever_notas(alunos_data):
     previsoes = {}
 
     for nome, dados in alunos_data.items():
-        historico_progresso = [entry['progresso'] for entry in dados['historico']]
-        historico_notas = [entry['nota'] for entry in dados['historico']]
+        historico_progresso = [entry["progresso"] for entry in dados["historico"]]
+        historico_notas = [entry["nota"] for entry in dados["historico"]]
 
-        if len(historico_progresso) >= 3:
+        if len(historico_progresso) >= 3 and len(set(historico_progresso)) > 1:
             X_hist = np.array(historico_progresso).reshape(-1, 1)
             y_notas = np.array(historico_notas)
 
-            modelo_notas = LinearRegression()
-            modelo_notas.fit(X_hist, y_notas)
-
-            tendencia_nota = modelo_notas.coef_[0]
-
-            modelo_progresso = LinearRegression()
-            modelo_progresso.fit(X_hist, np.array(historico_progresso))
-
-            tendencia_progresso = modelo_progresso.coef_[0]
-
-            decaimento_nota = tendencia_nota < 0
-            decaimento_progresso = tendencia_progresso < 0
+            modelo_notas = LinearRegression().fit(X_hist, y_notas)
+            modelo_progresso = LinearRegression().fit(X_hist, np.array(historico_progresso))
 
             proximo_progresso = historico_progresso[-1] + 1
-            proxima_nota = modelo_notas.predict(np.array([[proximo_progresso]]))[0]
+            proxima_nota = float(modelo_notas.predict(np.array([[proximo_progresso]]))[0])
+            proxima_nota = max(0.0, min(10.0, proxima_nota))
 
             previsoes[nome] = {
-                'proxima_nota': proxima_nota,
-                'proximo_progresso': proximo_progresso,
-                'decaimento_nota': decaimento_nota,
-                'decaimento_progresso': decaimento_progresso
+                "proxima_nota": proxima_nota,
+                "proximo_progresso": proximo_progresso,
+                "decaimento_nota": modelo_notas.coef_[0] < 0,
+                "decaimento_progresso": modelo_progresso.coef_[0] < 0,
             }
         else:
             previsoes[nome] = {
-                'proxima_nota': np.mean(historico_notas) if historico_notas else 0,
-                'proximo_progresso': (historico_progresso[-1] + 1) if historico_progresso else 1,
-                'decaimento_nota': False,
-                'decaimento_progresso': False
+                "proxima_nota": float(np.mean(historico_notas)) if historico_notas else 0,
+                "proximo_progresso": (historico_progresso[-1] + 1) if historico_progresso else 1,
+                "decaimento_nota": False,
+                "decaimento_progresso": False,
             }
 
     return previsoes
+
 
 def generate_performance_by_module_plot(alunos_data):
     if not alunos_data or not isinstance(alunos_data, list):
         raise ValueError("alunos_data deve ser uma lista.")
 
     notas_por_curso_modulo = defaultdict(list)
-
     for aluno in alunos_data:
-        nome = aluno[1] 
-        nota = aluno[2]   
-        curso = aluno[4]  
-        modulo = aluno[5] 
-        print(f"dados gerais do aluno: {nome}, {nota}, {curso}, {modulo}")
+        nome, nota, curso, modulo = aluno[1], aluno[2], aluno[4], aluno[5]
+        if nota is None:
+            continue
         try:
             nota = float(nota)
-        except ValueError:
-            raise ValueError(f"A nota '{nota}' para o aluno '{nome}' não é um número válido.")
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"A nota '{nota}' do aluno '{nome}' não é válida.") from exc
         notas_por_curso_modulo[(curso, modulo)].append(nota)
-        print(f"notas_por_curso_modulo: {notas_por_curso_modulo}")
-    medias_por_curso_modulo = {
-        (curso, modulo): np.mean(notas) for (curso,modulo), notas in notas_por_curso_modulo.items()
+
+    if not notas_por_curso_modulo:
+        raise ValueError("Não há notas válidas para gerar o gráfico.")
+
+    medias = {
+        chave: float(np.mean(notas)) for chave, notas in notas_por_curso_modulo.items()
     }
-    print(f"medias_por_curso_modulo: {medias_por_curso_modulo}")
-    cursos_modulos = [f"{curso} - {modulo}" for curso, modulo in medias_por_curso_modulo.keys()]
-    medias = list(medias_por_curso_modulo.values())
-    fig, ax = plt.subplots(figsize=(16, 10))
-    ax.barh(cursos_modulos, medias, color='skyblue')
-    ax.set_xlabel('Média das Notas')
-    ax.set_ylabel('Cursos e Módulos')
-    ax.set_title('Desempenho dos Alunos por Curso e Módulo')
+    rotulos = [f"{curso} - {modulo}" for curso, modulo in medias]
+    valores = list(medias.values())
 
-    for index, value in enumerate(medias):
-        ax.text(value, index, f"{value:.2f}")
-    plt.subplots_adjust(left=0.2)
-    plot_path = 'static/images/performance_by_module_plot.png'
-    plt.savefig(plot_path)
+    fig, ax = plt.subplots(figsize=(14, 9))
+    ax.barh(rotulos, valores, color="#06b6d4")
+    ax.set_xlabel("Média das Notas")
+    ax.set_ylabel("Cursos e Módulos")
+    ax.set_title("Desempenho dos Alunos por Curso e Módulo")
+    for index, value in enumerate(valores):
+        ax.text(value, index, f" {value:.2f}", va="center")
+    fig.subplots_adjust(left=0.25)
+
+    filename = _plot_filename("performance_modulo")
+    plt.savefig(IMAGES_DIR / filename)
     plt.close()
-
-    return 'performance_by_module_plot.png'
-
-
-def classificar_alunos_por_grupos(notas):
-    media_nota = np.mean(notas) if notas else 0
-    if media_nota < 5:
-        return "Baixas Notas"
-    elif 5 <= media_nota < 7:
-        return "Notas Médias"
-    else:
-        return "Altas Notas"
+    return filename

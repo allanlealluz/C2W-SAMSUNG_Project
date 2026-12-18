@@ -1,152 +1,183 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ aula.titulo }}</title>
-    <link rel="icon" href="{{ url_for('static', filename='/img/C2W.png') }}">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='/CSS/ver_aula.css') }}">
-</head>
-<body>
-    <nav class="navbar navbar-expand-lg navbar-dark">
-        <div class="container-fluid">
-            <a class="navbar-brand" href="#">C2W - Aluno</a>
-            <div class="collapse navbar-collapse" id="navbarNav">
-                <ul class="navbar-nav">
-                    <li class="nav-item">
-                        <a class="nav-link" href="/progresso_aluno">Progresso</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="/logout">Sair</a>
-                    </li>
-                </ul>
+{% extends "app_base.html" %}
+
+{% block title %}{{ aula['titulo'] }} · C2W{% endblock %}
+
+{% block page_title %}{{ aula['titulo'] }}{% endblock %}
+{% block page_subtitle %}<p class="page-subtitle">{{ aula['descricao'] or 'Aula do curso' }}</p>{% endblock %}
+{% block page_actions %}
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('student.ver_curso', curso_id=aula['curso_id']) }}">← Voltar ao curso</a>
+{% endblock %}
+
+{% block app_content %}
+<div class="split-layout">
+    <div class="stack">
+        <section class="panel" id="section-1">
+            <div class="panel-head">
+                <h2><span class="section-index">1</span> Conteúdo da aula</h2>
+                <span class="badge badge-neutral" data-section-badge="1">Pendente</span>
             </div>
-        </div>
-    </nav>
 
-    <div class="container content">
-        <h1>{{ aula.titulo }}</h1>
-        <p class="lead text-center">{{ aula.descricao }}</p>
-
-        <div class="section" id="section-1">
-            <h2>1. Conteúdo da Aula</h2>
-            {% if aula.arquivo %}
-                <div class="embed-responsive embed-responsive-1by1S" height="500px">
-                    <embed class="embed-responsive-item w-100" src="{{ url_for('static', filename='/uploads/' + aula.arquivo) }}" height="500px">
-                </div>
+            {% if aula['conteudo_nome'] %}
+                <div class="prose">{{ aula['conteudo_nome'] }}</div>
             {% endif %}
-            <button class="btn btn-primary mt-3" onclick="completeSection(1)">Marcar como Concluída</button>
-        </div>
 
-        <div class="section" id="section-2">
-            <h2>2. Respostas</h2>
-            <form id="form-respostas">
-                {% for pergunta in perguntas %}
-                    <div class="form-group mb-3">
-                        <label for="resposta-{{ pergunta.id }}" class="form-label">{{ pergunta.texto }}</label>
-                        {% if respostas_aluno[pergunta['id']] %}
-                            <h4>Já respondido</h4>
-                            <p class="form-control-static">{{ respostas_aluno[pergunta['id']] }}</p>
-                        {% else %}
-                            <input type="text" class="form-control" id="resposta-{{ pergunta.id }}" name="respostas[]" placeholder="Digite sua resposta">
-                            <input type="hidden" name="pergunta_ids[]" value="{{ pergunta.id }}">
-                        {% endif %}
+            {% if aula['arquivo'] %}
+                {% if aula['arquivo'].lower().endswith('.pdf') %}
+                    <div class="embed-wrap">
+                        <embed src="{{ url_for('static', filename='uploads/' + aula['arquivo']) }}" type="application/pdf">
                     </div>
-                {% endfor %}
-                {% if not todas_respondidas %}
-                    <button class="btn btn-primary mt-3" type="button" id="submit-respostas">Enviar Respostas</button>
+                {% else %}
+                    <p>
+                        <a class="btn btn-secondary" href="{{ url_for('static', filename='uploads/' + aula['arquivo']) }}" download>
+                            Baixar material ({{ aula['arquivo'].rsplit('.', 1)[-1]|upper }})
+                        </a>
+                    </p>
                 {% endif %}
-            </form>
-        </div>
+            {% endif %}
 
-        <div class="progress mt-5">
-            <div class="progress-bar" id="progress-bar" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">0%</div>
-        </div>
+            {% if not aula['conteudo_nome'] and not aula['arquivo'] %}
+                <p class="muted">Esta aula ainda não tem material anexado.</p>
+            {% endif %}
 
-        <form action="{{ url_for('student.concluir_aula', aula_id=aula.id) }}" method="POST" class="mt-4 text-center">
-            <button type="submit" class="btn btn-success" disabled>Concluir Aula</button>
-        </form>
+            <button type="button" class="btn btn-secondary" data-complete-section="1">Marcar como concluída</button>
+        </section>
+
+        <section class="panel" id="section-2">
+            <div class="panel-head">
+                <h2><span class="section-index">2</span> Atividades</h2>
+                <span class="badge badge-neutral" data-section-badge="2">Pendente</span>
+            </div>
+
+            {% if perguntas %}
+                <form id="form-respostas" method="post" action="{{ url_for('student.ver_aula', aula_id=aula['id']) }}">
+                    {{ csrf_field() }}
+                    {% for pergunta in perguntas %}
+                        <div class="form-group question-block">
+                            <label class="form-label" for="resposta-{{ pergunta['id'] }}">{{ pergunta['texto'] }}</label>
+                            {% if respostas_aluno.get(pergunta['id']) %}
+                                <p class="answer-sent">✓ {{ respostas_aluno[pergunta['id']] }}</p>
+                            {% else %}
+                                <textarea class="form-control" id="resposta-{{ pergunta['id'] }}" rows="3"
+                                          data-pergunta="{{ pergunta['id'] }}" placeholder="Escreva sua resposta..."></textarea>
+                            {% endif %}
+                        </div>
+                    {% endfor %}
+
+                    {% if not todas_respondidas %}
+                        <button type="submit" class="btn btn-primary">Enviar respostas</button>
+                    {% else %}
+                        <p class="muted">Todas as perguntas já foram respondidas.</p>
+                    {% endif %}
+                </form>
+            {% else %}
+                <p class="muted">Esta aula não tem atividades.</p>
+            {% endif %}
+        </section>
     </div>
 
-    <script>
-        let completedSections = 0;
-        const totalSections = 2;
-        const sectionStatus = { 1: false, 2: false };
+    <aside class="stack">
+        <div class="panel progress-panel">
+            <h3>Seu progresso</h3>
+            <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-track">
+                <span id="progress-bar" style="width: 0%;">0%</span>
+            </div>
+            <form action="{{ url_for('student.concluir_aula', aula_id=aula['id']) }}" method="post" id="form-concluir">
+                {{ csrf_field() }}
+                <button type="submit" class="btn btn-primary btn-block" id="btn-concluir" disabled>Concluir aula</button>
+            </form>
+            {% if aula_concluida %}
+                <p class="muted center">Você já concluiu esta aula. ✓</p>
+            {% endif %}
+        </div>
+    </aside>
+</div>
+{% endblock %}
 
-        function completeSection(sectionId) {
-            const section = document.getElementById(`section-${sectionId}`);
-            if (!sectionStatus[sectionId]) {
-                section.style.backgroundColor = '#d4edda';
-                section.setAttribute('data-completed', 'true');
-                sectionStatus[sectionId] = true;
-                completedSections++;
+{% block scripts %}
+<script>
+    const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]').content;
+    const AULA_ID = {{ aula['id'] }};
+    const TOTAL_SECTIONS = 2;
+    const sectionStatus = {
+        1: {{ 'true' if 1 in secoes_concluidas else 'false' }},
+        2: {{ 'true' if 2 in secoes_concluidas else 'false' }}
+    };
+    let completedSections = Object.values(sectionStatus).filter(Boolean).length;
 
-                fetch('/update_progress', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({
-                        section: sectionId,
-                        aula_id: {{ aula.id }}
-                    })
-                })
-                .then(response => response.json())
-                .then(data => console.log('Progresso atualizado:', data))
-                .catch(error => console.error('Erro ao atualizar progresso:', error));
+    function paintSectionState(sectionId) {
+        const badge = document.querySelector(`[data-section-badge="${sectionId}"]`);
+        if (!badge) return;
+        badge.textContent = sectionStatus[sectionId] ? 'Concluída' : 'Pendente';
+        badge.classList.toggle('badge-success', sectionStatus[sectionId]);
+        badge.classList.toggle('badge-neutral', !sectionStatus[sectionId]);
+        const section = document.getElementById(`section-${sectionId}`);
+        if (section) section.classList.toggle('is-complete', sectionStatus[sectionId]);
+    }
 
-                updateProgressBar();
-            }
-        }
+    function updateProgressBar() {
+        const progress = Math.round((completedSections / TOTAL_SECTIONS) * 100);
+        const bar = document.getElementById('progress-bar');
+        bar.style.width = `${progress}%`;
+        bar.textContent = `${progress}%`;
+        document.getElementById('progress-track').setAttribute('aria-valuenow', progress);
+        document.getElementById('btn-concluir').disabled = progress < 100;
+    }
 
-        document.getElementById('submit-respostas')?.addEventListener('click', function() {
-            const form = document.getElementById('form-respostas');
-            const formData = new FormData(form);
+    async function completeSection(sectionId, persist = true) {
+        if (sectionStatus[sectionId]) return;
+        sectionStatus[sectionId] = true;
+        completedSections += 1;
+        paintSectionState(sectionId);
+        updateProgressBar();
 
-            const respostas = [];
-            const perguntaIds = formData.getAll('pergunta_ids[]');
-            const respostaTexts = formData.getAll('respostas[]');
-
-            perguntaIds.forEach((id, index) => {
-                respostas.push({
-                    pergunta_id: id,
-                    resposta: respostaTexts[index]
-                });
-            });
-
-            fetch(`/responder_atividade/{{ aula.id }}`, {
+        if (!persist) return;
+        try {
+            const response = await fetch('{{ url_for("student.update_progress") }}', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({ respostas })
-            })
-            .then(response => response.json())
-            .then(data => {
-                console.log('Sucesso:', data);
-                alert(data.message || 'Respostas enviadas com sucesso!');
-                completeSection(2);
-            })
-            .catch(error => {
-                console.error('Erro:', error);
-                alert('Erro ao enviar respostas.');
+                headers: {'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_TOKEN},
+                body: JSON.stringify({section: sectionId, aula_id: AULA_ID})
             });
-        });
-        
-        function updateProgressBar() {
-            const progressBar = document.getElementById("progress-bar");
-            const progress = (completedSections / totalSections) * 100;
-            progressBar.style.width = `${progress}%`;
-            progressBar.innerHTML = `${Math.round(progress)}%`;
-
-            if (progress === 100) {
-                alert("Parabéns! Você concluiu todas as seções.");
-                document.querySelector("form[action*='concluir_aula'] button").disabled = false;
-            }
+            if (!response.ok) throw new Error('Falha ao salvar progresso');
+        } catch (error) {
+            console.error(error);
         }
-    </script>
-    
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/js/bootstrap.bundle.min.js"></script>
-</body>
-</html>
+    }
+
+    document.querySelectorAll('[data-complete-section]').forEach((button) => {
+        button.addEventListener('click', () => completeSection(Number(button.dataset.completeSection)));
+    });
+
+    const form = document.getElementById('form-respostas');
+    if (form) {
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const respostas = [...form.querySelectorAll('textarea[data-pergunta]')]
+                .filter((campo) => campo.value.trim())
+                .map((campo) => ({pergunta_id: Number(campo.dataset.pergunta), resposta: campo.value.trim()}));
+
+            if (!respostas.length) {
+                alert('Escreva pelo menos uma resposta antes de enviar.');
+                return;
+            }
+
+            try {
+                const response = await fetch('{{ url_for("student.responder_atividade", aula_id=aula["id"]) }}', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_TOKEN},
+                    body: JSON.stringify({respostas})
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Erro ao enviar respostas');
+                alert(data.message);
+                await completeSection(2, false);
+                window.location.reload();
+            } catch (error) {
+                alert(error.message);
+            }
+        });
+    }
+
+    Object.keys(sectionStatus).forEach((id) => paintSectionState(Number(id)));
+    updateProgressBar();
+</script>
+{% endblock %}

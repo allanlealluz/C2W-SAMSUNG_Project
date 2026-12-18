@@ -1,348 +1,222 @@
-from flask import Blueprint, render_template, session, redirect, url_for, request, flash, jsonify
-from models import get_db, find_user_by_id, inscrever_aluno_curso
+"""Área do aluno: dashboard, cursos, aulas e progresso."""
+from flask import (
+    Blueprint,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 
-student_bp = Blueprint('student', __name__)
+from decorators import role_required
+from models import (
+    atualizar_conclusao_aula,
+    find_user_by_id,
+    get_aula,
+    get_curso_by_id,
+    get_cursos_disponiveis,
+    get_cursos_inscritos,
+    get_db,
+    get_modulos_com_aulas,
+    get_perguntas_by_aula,
+    get_progresso_aluno_detalhado,
+    get_respostas_aluno_aula,
+    inscrever_aluno_curso,
+    inserir_resposta,
+    marcar_aula_concluida,
+    registrar_progresso_atividade,
+    resposta_existe,
+)
 
-@student_bp.route('/dashboard_aluno')
+student_bp = Blueprint("student", __name__)
+
+
+@student_bp.route("/dashboard_aluno")
+@role_required("aluno")
 def dashboard_aluno():
-    user_id = session.get("user")
-    if not user_id:
-        return redirect(url_for('auth.login'))
+    user_id = session["user"]
+    return render_template(
+        "dashboard_aluno.html",
+        user=find_user_by_id(user_id),
+        cursos_inscritos=get_cursos_inscritos(user_id),
+        cursos_disponiveis=get_cursos_disponiveis(user_id),
+    )
 
-    user_info = find_user_by_id(user_id)
 
-    if not user_info:  
-        return redirect(url_for('auth.login'))
+@student_bp.route("/ver_curso/<int:curso_id>", methods=["GET"])
+@role_required("aluno")
+def ver_curso(curso_id):
+    curso = get_curso_by_id(curso_id)
+    if not curso:
+        flash("Curso não encontrado.", "error")
+        return redirect(url_for("student.dashboard_aluno"))
+
+    return render_template(
+        "ver_curso.html",
+        curso=curso,
+        modulos_com_aulas=get_modulos_com_aulas(curso_id, session["user"]),
+    )
+
+
+@student_bp.route("/ver_aula/<int:aula_id>", methods=["GET", "POST"])
+@role_required("aluno")
+def ver_aula(aula_id):
+    user_id = session["user"]
+    aula = get_aula(aula_id)
+    if not aula:
+        flash("Aula não encontrada.", "error")
+        return redirect(url_for("student.dashboard_aluno"))
+
+    perguntas = get_perguntas_by_aula(aula_id)
+
+    if request.method == "POST":
+        # Fallback sem JavaScript: salva as respostas enviadas pelo formulário.
+        db = get_db()
+        try:
+            for pergunta in perguntas:
+                resposta = (request.form.get(f"resposta_{pergunta['id']}") or "").strip()
+                if resposta and not resposta_existe(user_id, pergunta["id"], aula_id):
+                    inserir_resposta(user_id, pergunta["id"], resposta, aula_id)
+            db.commit()
+            registrar_progresso_atividade(user_id, 2, aula_id)
+            if atualizar_conclusao_aula(user_id, aula_id):
+                flash("Respostas enviadas! Aula concluída.", "success")
+            else:
+                flash("Respostas enviadas com sucesso!", "success")
+        except Exception as exc:  # noqa: BLE001 - erro exibido ao usuário
+            db.rollback()
+            flash(f"Erro ao enviar respostas: {exc}", "error")
+        return redirect(url_for("student.ver_aula", aula_id=aula_id))
+
+    respostas_aluno = {
+        resposta["pergunta_id"]: resposta["resposta"]
+        for resposta in get_respostas_aluno_aula(user_id, aula_id)
+    }
+    todas_respondidas = all(pergunta["id"] in respostas_aluno for pergunta in perguntas)
+
+    db = get_db()
+    secoes_concluidas = [
+        row["section_id"]
+        for row in db.execute(
+            """SELECT section_id FROM progresso_atividades
+               WHERE user_id = ? AND aula_id = ? AND completou = 1""",
+            (user_id, aula_id),
+        ).fetchall()
+    ]
+    aula_concluida = (
+        db.execute(
+            "SELECT 1 FROM progresso_aulas WHERE user_id = ? AND aula_id = ? AND concluida = 1",
+            (user_id, aula_id),
+        ).fetchone()
+        is not None
+    )
+
+    return render_template(
+        "ver_aula.html",
+        aula=aula,
+        perguntas=perguntas,
+        respostas_aluno=respostas_aluno,
+        todas_respondidas=todas_respondidas,
+        secoes_concluidas=secoes_concluidas,
+        aula_concluida=aula_concluida,
+    )
+
+
+@student_bp.route("/responder_atividade/<int:aula_id>", methods=["POST"])
+@role_required("aluno")
+def responder_atividade(aula_id):
+    user_id = session["user"]
+    if not get_aula(aula_id):
+        return jsonify({"error": "Aula não encontrada."}), 404
+
+    data = (request.get_json(silent=True) or {}).get("respostas", [])
+    if not data:
+        return jsonify({"error": "Nenhuma resposta fornecida."}), 400
 
     db = get_db()
     try:
+        for item in data:
+            pergunta_id = item.get("pergunta_id")
+            resposta = (item.get("resposta") or "").strip()
+            if not pergunta_id or not resposta:
+                continue
+            pertence_a_aula = db.execute(
+                "SELECT 1 FROM perguntas WHERE id = ? AND aula_id = ?", (pergunta_id, aula_id)
+            ).fetchone()
+            if not pertence_a_aula:
+                return jsonify({"error": "Pergunta inválida para esta aula."}), 400
+            if not resposta_existe(user_id, pergunta_id, aula_id):
+                inserir_resposta(user_id, pergunta_id, resposta, aula_id)
+        db.commit()
 
-        cursos_inscritos = db.execute('''
-            SELECT c.id, c.nome, c.descricao, c.imagem
-            FROM cursos c
-            JOIN inscricoes i ON c.id = i.curso_id
-            WHERE i.aluno_id = ?
-        ''', (user_id,)).fetchall()
-        
-        cursos_disponiveis = db.execute('''
-            SELECT c.id, c.nome, c.descricao, c.imagem
-            FROM cursos c
-            LEFT JOIN inscricoes i ON c.id = i.curso_id AND i.aluno_id = ?
-            WHERE i.id IS NULL
-        ''', (user_id,)).fetchall()
-        print(cursos_disponiveis)
-
-        return render_template('dashboard_aluno.html', user=user_info, cursos_inscritos=cursos_inscritos, cursos_disponiveis=cursos_disponiveis)
-
-    except Exception as e:
-        print(e)
-        return render_template('dashboard_aluno.html', user=user_info)
+        registrar_progresso_atividade(user_id, 2, aula_id)
+        concluiu = atualizar_conclusao_aula(user_id, aula_id)
+        return jsonify(
+            {"message": "Respostas enviadas com sucesso!", "concluiu": concluiu}
+        ), 200
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        return jsonify({"error": f"Erro ao enviar respostas: {exc}"}), 500
 
 
+@student_bp.route("/update_progress", methods=["POST"])
+@role_required("aluno")
+def update_progress():
+    user_id = session["user"]
+    data = request.get_json(silent=True) or {}
+    section_id = data.get("section")
+    aula_id = data.get("aula_id")
 
-@student_bp.route('/ver_aula/<int:aula_id>', methods=["GET", "POST"])
-def ver_aula(aula_id):
-    user_id = session.get("user")
-    if not user_id:
-        return redirect(url_for('auth.login'))
+    if not isinstance(section_id, int) or not isinstance(aula_id, int):
+        return jsonify({"error": "Dados insuficientes para processar o progresso."}), 400
+    if not get_aula(aula_id):
+        return jsonify({"error": "Aula não encontrada."}), 404
 
-    db = get_db()
-    aula = db.execute('SELECT * FROM aulas WHERE id = ?', (aula_id,)).fetchone()
-    perguntas = db.execute('SELECT id, texto FROM perguntas WHERE aula_id = ?', (aula_id,)).fetchall()
+    try:
+        registrar_progresso_atividade(user_id, section_id, aula_id)
+        concluiu = atualizar_conclusao_aula(user_id, aula_id)
+        return jsonify(
+            {"message": "Progresso atualizado com sucesso!", "concluiu": concluiu}
+        ), 200
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"error": f"Erro ao atualizar progresso: {exc}"}), 500
 
+
+@student_bp.route("/concluir_aula/<int:aula_id>", methods=["POST"])
+@role_required("aluno")
+def concluir_aula(aula_id):
+    aula = get_aula(aula_id)
     if not aula:
         flash("Aula não encontrada.", "error")
-        return redirect(url_for('student.dashboard_aluno'))
-    respostas_aluno = db.execute(
-        'SELECT pergunta_id, resposta FROM respostas WHERE user_id = ? AND aula_id = ?',
-        (user_id, aula_id)
-    ).fetchall()
-    respostas_aluno_dict = {resposta['pergunta_id']: resposta['resposta'] for resposta in respostas_aluno}
+        return redirect(url_for("student.dashboard_aluno"))
 
-    if request.method == "POST":
-        respostas = request.form.to_dict()
-        
-        try:
-            for pergunta_id, resposta in respostas.items():
-                if resposta.strip():
-                    exists = db.execute(
-                        'SELECT 1 FROM respostas WHERE user_id = ? AND pergunta_id = ? AND aula_id = ?',
-                        (user_id, pergunta_id, aula_id)
-                    ).fetchone()
-                    if not exists:
-                        db.execute(
-                            'INSERT INTO respostas (user_id, pergunta_id, resposta, aula_id) VALUES (?, ?, ?, ?)',
-                            (user_id, pergunta_id, resposta, aula_id)
-                        )
-
-            db.execute(
-                '''
-                INSERT INTO progresso_atividades (user_id, section_id, aula_id, completou)
-                VALUES (?, ?, ?, 1)
-                ON CONFLICT(user_id, section_id, aula_id) DO UPDATE SET completou=1
-                ''',
-                (user_id, 2, aula_id)
-            )
-            
-            db.commit()
-            flash("Respostas enviadas com sucesso! Progresso atualizado.", "success")
-
-        except Exception as e:
-            db.rollback()
-            flash(f"Erro ao enviar respostas: {str(e)}", "error")
-    todas_respondidas = all(pergunta['id'] in respostas_aluno for pergunta in perguntas)
-
-    return render_template('ver_aula.html', aula=aula, perguntas=perguntas, respostas_aluno=respostas_aluno_dict, todas_respondidas = todas_respondidas)
-
-
-@student_bp.route('/concluir_aula/<int:aula_id>', methods=["POST"])
-def concluir_aula(aula_id):
-    user_id = session.get("user")
-    if not user_id:
-        return redirect(url_for('auth.login'))
-
-    db = get_db()
-    
-    progresso = db.execute(
-        'SELECT * FROM progresso_aulas WHERE user_id = ? AND aula_id = ?', 
-        (user_id, aula_id)
-    ).fetchone()
-
-    if not progresso:
-        db.execute('INSERT INTO progresso_aulas (user_id, aula_id, concluida) VALUES (?, ?, ?)', 
-                   (user_id, aula_id, 1))
-        db.commit()
+    if marcar_aula_concluida(session["user"], aula_id):
         flash("Aula concluída com sucesso!", "success")
     else:
         flash("Aula já foi concluída anteriormente.", "info")
-    
-    return redirect(url_for('student.ver_curso'))
+    return redirect(url_for("student.ver_curso", curso_id=aula["curso_id"]))
 
-@student_bp.route('/responder_atividade/<int:aula_id>', methods=["POST"])
-def responder_atividade(aula_id):
-    user_id = session.get("user")
-    if not user_id:
-        return jsonify({'error': 'Usuário não autenticado.'}), 403
 
-    data = request.json.get('respostas', [])
-    
-    if not data:
-        return jsonify({'error': 'Nenhuma resposta fornecida.'}), 400
-
-    db = get_db()
-
-    try:
-        for item in data:
-            pergunta_id = item.get('pergunta_id')
-            resposta = item.get('resposta', '').strip()
-
-            if resposta:
-                exists = db.execute(
-                    'SELECT 1 FROM respostas WHERE user_id = ? AND pergunta_id = ? AND aula_id = ?',
-                    (user_id, pergunta_id, aula_id)
-                ).fetchone()
-
-                if not exists:
-                    db.execute(
-                        'INSERT INTO respostas (user_id, aula_id, pergunta_id, resposta) VALUES (?, ?, ?, ?)',
-                        (user_id, aula_id, pergunta_id, resposta)
-                    )
-                else:
-                    return jsonify({'error': f'Resposta já enviada para a pergunta {pergunta_id}.'}), 400
-
-        db.commit()
-        return jsonify({'message': 'Respostas enviadas com sucesso!'}), 200
-
-    except Exception as e:
-        db.rollback()
-        return jsonify({'error': 'Erro ao enviar respostas: ' + str(e)}), 500
-
-@student_bp.route('/update_progress', methods=['POST'])
-def update_progress():
-    user_id = session.get("user")
-    if not user_id:
-        return jsonify({'error': 'Usuário não autenticado'}), 403
-
-    data = request.get_json()
-    section_id = data.get('section')
-    aula_id = data.get('aula_id')
-
-    if not section_id or not aula_id:
-        return jsonify({'error': 'Dados insuficientes para processar o progresso'}), 400
-
-    db = get_db()
-    try:
-        exists = db.execute(
-            'SELECT 1 FROM progresso_atividades WHERE user_id = ? AND aula_id = ? AND section_id = ?',
-            (user_id, aula_id, section_id)
-        ).fetchone()
-
-        if not exists:
-            db.execute(
-                'INSERT INTO progresso_atividades (user_id, aula_id, section_id, completou) VALUES (?, ?, ?, ?)',
-                (user_id, aula_id, section_id, 1)
-            )
-            db.commit()
-
-        total_sections = db.execute(
-            'SELECT COUNT(*) FROM perguntas WHERE aula_id = ?',
-            (aula_id,)
-        ).fetchone()[0]
-
-        completed_sections = db.execute(
-            'SELECT COUNT(*) FROM progresso_atividades WHERE user_id = ? AND aula_id = ? AND completou = 1',
-            (user_id, aula_id)
-        ).fetchone()[0]
-
-        if completed_sections == total_sections:
-            aula_exists = db.execute(
-                'SELECT 1 FROM progresso_aulas WHERE user_id = ? AND aula_id = ?',
-                (user_id, aula_id)
-            ).fetchone()
-
-            if not aula_exists:
-                db.execute(
-                    'INSERT INTO progresso_aulas (user_id, aula_id, concluida) VALUES (?, ?, ?)',
-                    (user_id, aula_id, 1)
-                )
-            else:
-                db.execute(
-                    'UPDATE progresso_aulas SET concluida = 1 WHERE user_id = ? AND aula_id = ?',
-                    (user_id, aula_id)
-                )
-            db.commit()
-
-        return jsonify({'message': 'Progresso atualizado com sucesso!'}), 200
-
-    except Exception as e:
-        db.rollback()
-        return jsonify({'error': 'Erro ao atualizar progresso: ' + str(e)}), 500
-@student_bp.route('/inscrever_curso/<int:curso_id>', methods=["POST"])
+@student_bp.route("/inscrever_curso/<int:curso_id>", methods=["POST"])
+@role_required("aluno")
 def inscrever_curso(curso_id):
-    if 'user' not in session or session['tipo'] != 'aluno':
-        return redirect(url_for('auth.login'))
-
-    aluno_id = session['user']
-    resultado = inscrever_aluno_curso(aluno_id, curso_id)
-
-    if resultado == "sucesso":
-        flash("Inscrição realizada com sucesso!", "success")
-    elif resultado == "inscrito":
-        flash("Você já está inscrito neste curso.", "info")
-    else:
-        flash("Erro ao tentar inscrever-se no curso.", "error")
-
-    return redirect(url_for('student.dashboard_aluno'))
-
-@student_bp.route('/ver_curso/<int:curso_id>', methods=["GET"])
-def ver_curso(curso_id):
-    user_id = session.get("user")
-    if not user_id:
-        return redirect(url_for('auth.login'))
-
-    db = get_db()
-    curso = db.execute('SELECT * FROM cursos WHERE id = ?', (curso_id,)).fetchone()
-    if not curso:
-        flash("Curso não encontrado.", "error")
-        return redirect(url_for('student.dashboard_aluno'))
-    modulos = db.execute('''
-        SELECT id, titulo, descricao
-        FROM modulos
-        WHERE curso_id = ?
-    ''', (curso_id,)).fetchall()
-
-    modulos_com_aulas = []
-    for modulo in modulos:
-        aulas = db.execute('''
-            SELECT a.id, a.titulo, 
-                   CASE WHEN pa.concluida = 1 THEN 'Concluída' ELSE 'Não concluída' END AS status_conclusao
-            FROM aulas a
-            LEFT JOIN progresso_aulas pa 
-            ON a.id = pa.aula_id AND pa.user_id = ?
-            WHERE a.modulo_id = ?
-        ''', (user_id, modulo['id'])).fetchall()
-        modulos_com_aulas.append({
-            'modulo': modulo,
-            'aulas': aulas
-        })
-    return render_template('Ver_curso.html', curso=curso, modulos_com_aulas=modulos_com_aulas)
-@student_bp.route('/progresso_aluno', methods=["GET"])
-def progresso_aluno():
-    db = get_db()
-    user_id = session.get('user')
-    progresso_aluno = {
-        'cursos': {}
+    resultado = inscrever_aluno_curso(session["user"], curso_id)
+    mensagens = {
+        "sucesso": ("Inscrição realizada com sucesso!", "success"),
+        "inscrito": ("Você já está inscrito neste curso.", "info"),
+        "inexistente": ("Curso não encontrado.", "error"),
     }
-    cursos = db.execute('''
-        SELECT c.id, c.nome
-        FROM cursos c
-        JOIN inscricoes i ON i.curso_id = c.id
-        WHERE i.aluno_id = ?
-    ''', (user_id,)).fetchall()
-
-    for curso in cursos:
-        curso_id = curso['id']
-        curso_nome = curso['nome']
-
-        progresso_aluno['cursos'][curso_nome] = {
-            'modulos': {},
-            'media_curso': None
-        }
-        modulos = db.execute('''
-            SELECT id, titulo
-            FROM modulos
-            WHERE curso_id = ?
-        ''', (curso_id,)).fetchall()
-
-        total_media_modulos = 0
-        modulo_count = 0
-
-        for modulo in modulos:
-            modulo_id = modulo['id']
-            modulo_titulo = modulo['titulo']
-
-            progresso_aluno['cursos'][curso_nome]['modulos'][modulo_titulo] = {
-                'aulas': {},
-                'media_modulo': None
-            }
-            aulas = db.execute('''
-                SELECT id, titulo
-                FROM aulas
-                WHERE modulo_id = ?
-            ''', (modulo_id,)).fetchall()
-
-            total_media_aulas = 0
-            aula_count = 0
-
-            for aula in aulas:
-                aula_id = aula['id']
-                aula_titulo = aula['titulo']
-
-                progresso = db.execute('''
-                    SELECT r.nota, pa.concluida
-                    FROM progresso_aulas pa
-                    LEFT JOIN respostas r ON r.aula_id = pa.aula_id AND r.user_id = pa.user_id
-                    WHERE pa.aula_id = ? AND pa.user_id = ?
-                ''', (aula_id, user_id)).fetchone()
-
-                nota = progresso['nota'] if progresso and progresso['nota'] is not None else 0
-                concluida = 'Concluída' if progresso and progresso['concluida'] else 'Não concluída'
-
-                progresso_aluno['cursos'][curso_nome]['modulos'][modulo_titulo]['aulas'][aula_titulo] = {
-                    'nota': nota,
-                    'concluida': concluida
-                }
-
-                total_media_aulas += nota
-                aula_count += 1
-            media_modulo = total_media_aulas / aula_count if aula_count > 0 else 0
-            progresso_aluno['cursos'][curso_nome]['modulos'][modulo_titulo]['media_modulo'] = media_modulo
-            total_media_modulos += media_modulo
-            modulo_count += 1
-        media_curso = total_media_modulos / modulo_count if modulo_count > 0 else 0
-        progresso_aluno['cursos'][curso_nome]['media_curso'] = media_curso
-
-    return render_template('progresso_aluno.html', progresso_aluno=progresso_aluno)
+    mensagem, categoria = mensagens.get(resultado, ("Erro ao tentar inscrever-se no curso.", "error"))
+    flash(mensagem, categoria)
+    return redirect(url_for("student.dashboard_aluno"))
 
 
-
+@student_bp.route("/progresso_aluno", methods=["GET"])
+@role_required("aluno")
+def progresso_aluno():
+    return render_template(
+        "progresso_aluno.html",
+        progresso_aluno=get_progresso_aluno_detalhado(session["user"]),
+    )

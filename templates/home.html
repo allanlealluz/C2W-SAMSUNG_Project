@@ -1,150 +1,148 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>C2W - Aprendendo Robótica e Programação</title>
-    <link href="https://maxcdn.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="icon" href="{{ url_for('static', filename='/img/C2W.png') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='/CSS/home.css') }}">
-</head>
-<body>
-    <nav class="navbar navbar-expand-lg navbar-dark sticky-top">
-        <a class="navbar-brand ml-3" href="#">
-            <img class="logo" src="{{ url_for('static', filename='/img/C2W3.png') }}" alt="C2W Logo" width="70" height="70">
-        </a>
-        <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#navbarNav" aria-controls="navbarNav" aria-expanded="false" aria-label="Toggle navigation">
-            <span class="navbar-toggler-icon"></span>
-        </button>
-        <div class="collapse navbar-collapse justify-content-end" id="navbarNav">
-            <ul class="navbar-nav">
-                <li class="nav-item"><a class="nav-link" href="/">Início</a></li>
-                <li class="nav-item"><a class="nav-link" href="#sobre">Sobre</a></li>
-                <li class="nav-item"><a class="nav-link" href="#">Contato</a></li>
-                <li class="nav-item"><a class="nav-link" href="/cadastro">Cadastro</a></li>
+{% extends "base.html" %}
+
+{% block title %}C2W · Aprenda robótica e programação{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <div class="container hero-inner">
+        <div class="hero-copy">
+            <span class="eyebrow eyebrow-light">Samsung Innovation Campus</span>
+            <h1>Aprenda hoje o que <span class="gradient-text">constrói o amanhã.</span></h1>
+            <p class="hero-lead">
+                Robótica, programação e tecnologia em uma plataforma que conecta alunos e
+                professores — com acompanhamento de progresso e análise de desempenho por IA.
+            </p>
+            <div class="hero-actions">
+                <a class="btn btn-primary btn-lg" href="{{ url_for('auth.cadastro') }}">Começar agora</a>
+                <a class="btn btn-ghost btn-lg" href="#cursos">Explorar cursos</a>
+            </div>
+            <ul class="hero-points">
+                <li>Aulas guiadas por professores</li>
+                <li>Progresso acompanhado em tempo real</li>
+                <li>Insights gerados por IA</li>
             </ul>
-            <a class="text-light" href="/login"><button class="btn btn-login" type="button" data-toggle="modal" data-target="#modalLogin">Login</button></a>
         </div>
-    </nav>
-
-    <div class="container mt-5">
-        <div class="text-center mb-5">
-            <h1 class="text-center mb-4">Bem-vindo ao C2W!</h1>
-            <p class="lead">Explore nossos cursos e prepare-se para o futuro do ensino.</p>
-        </div>
-
-        <div class="row">
-            <div class="col-12">
-                <h2 class="text-center mb-4">Nossos Cursos</h2>
+        <div class="hero-visual" aria-hidden="true">
+            <div class="hero-image-wrap">
+                <img src="{{ url_for('static', filename='img/c2w_robo1.jpg') }}" alt="">
             </div>
-
-            <div class="col-md-4 mb-4">
-                <div class="card">
-                    <img src="{{ url_for('static', filename='img/tecnologia.png') }}" class="card-img-top" alt="Curso de Tecnologia">
-                    <div class="card-body">
-                        <h5 class="card-title">Tecnologia</h5>
-                        <p class="card-text">Aprenda sobre as mais recentes inovações em tecnologia.</p>
-                    </div>
-                </div>
+            <div class="floating-card floating-card-1">
+                <span class="floating-label">Média da turma</span>
+                <strong>8.4 <span class="trend-up">↑</span></strong>
             </div>
-
-            <div class="col-md-4 mb-4">
-                <div class="card">
-                    <img src="{{ url_for('static', filename='img/excel.avif') }}" class="card-img-top" alt="Curso de Matemática">
-                    <div class="card-body">
-                        <h5 class="card-title">Matemática</h5>
-                        <p class="card-text">Domine conceitos de matemática aplicada.</p>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-md-4 mb-4">
-                <div class="card">
-                    <img src="{{ url_for('static', filename='img/portugues.webp') }}" class="card-img-top" alt="Curso de Português">
-                    <div class="card-body">
-                        <h5 class="card-title">Português</h5>
-                        <p class="card-text">Aprimore suas habilidades em língua portuguesa.</p>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-md-4 mb-4">
-                <div class="card">
-                    <img src="{{ url_for('static', filename='img/eletronica.avif') }}" class="card-img-top" alt="Curso de Eletrônica">
-                    <div class="card-body">
-                        <h5 class="card-title">Eletrônica</h5>
-                        <p class="card-text">Explore os fundamentos da eletrônica.</p>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-md-4 mb-4">
-                <div class="card">
-                    <img src="{{ url_for('static', filename='img/robotica.png') }}" class="card-img-top" alt="Curso de Robótica">
-                    <div class="card-body">
-                        <h5 class="card-title">Robótica</h5>
-                        <p class="card-text">Construa e programe robôs.</p>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-md-4 mb-4">
-                <div class="card">
-                    <img src="{{ url_for('static', filename='img/programação.png') }}" class="card-img-top" alt="Curso de Programação">
-                    <div class="card-body">
-                        <h5 class="card-title">Programação</h5>
-                        <p class="card-text">Aprenda a programar em diversas linguagens.</p>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div class="carousel-container mt-5">
-            <h3 class="text-center mb-4" style="color: #00ffcc;">Nossa Equipe</h3>
-            <div id="carouselExampleIndicators" class="carousel slide" data-ride="carousel">
-                <div class="carousel-inner text-center">
-                    <div class="carousel-item active">
-                        <img src="{{ url_for('static', filename='/img/allan.jpeg') }}" class="rounded-circle" alt="Foto de Allan" width="120" height="120">
-                        <h5 class="mt-3">Allan</h5>
-                        <p class="text-muted">Programador especializado em PHP, Python, e muito mais.</p>
-                    </div>
-                    <div class="carousel-item">
-                        <img src="{{ url_for('static', filename='/img/fabio.jpg') }}" class="rounded-circle" alt="Foto de Fabio" width="120" height="120">
-                        <h5 class="mt-3">Fabio</h5>
-                        <p class="text-muted">Especialista em eletrônica e robótica aplicada.</p>
-                    </div>
-                </div>
-                <a class="carousel-control-prev" href="#carouselExampleIndicators" role="button" data-slide="prev">
-                    <span class="carousel-control-prev-icon"></span>
-                </a>
-                <a class="carousel-control-next" href="#carouselExampleIndicators" role="button" data-slide="next">
-                    <span class="carousel-control-next-icon"></span>
-                </a>
+            <div class="floating-card floating-card-2">
+                <span class="floating-label">Aulas concluídas</span>
+                <strong>128</strong>
             </div>
         </div>
     </div>
+</section>
 
-    <div class="container mt-5" id="sobre">
-        <div class="row justify-content-center">
-            <div class="col-md-10">
-                <div class="text-center">
-                    <h3 class="text-primary">Sobre a Plataforma C2W</h3>
-                    <p class="lead mt-3">
-                        A plataforma <strong>C2W</strong> foi criada para transformar o aprendizado de temas diversos em uma experiência envolvente e acessível. Projetada com o intuito de facilitar o ensino para alunos de todas as idades, a C2W possibilita uma abordagem interativa onde o professor guia os estudantes de maneira prática e dinâmica. A plataforma também permite que os alunos forneçam feedback de forma simples e direta, promovendo uma comunicação eficiente e personalizada.
-                    </p>
+<section class="section" id="cursos">
+    <div class="container">
+        <div class="section-head">
+            <span class="eyebrow">Trilhas de aprendizado</span>
+            <h2>Cursos que preparam para o futuro</h2>
+            <p>Conteúdo prático de tecnologia, do primeiro circuito ao primeiro código.</p>
+        </div>
+
+        <div class="course-grid">
+            {% for curso in cursos %}
+                <article class="course-card">
+                    {% if curso['imagem'] %}
+                        <img class="course-cover-img" src="{{ url_for('static', filename='uploads/' + curso['imagem']) }}" alt="Capa do curso {{ curso['nome'] }}">
+                    {% else %}
+                        <div class="course-cover">{{ curso['nome'][:2]|upper }}</div>
+                    {% endif %}
+                    <div class="course-body">
+                        <h3>{{ curso['nome'] }}</h3>
+                        <p>{{ curso['descricao'] or 'Novo curso chegando à plataforma.' }}</p>
+                        <a class="link-arrow" href="{{ url_for('auth.login') }}">Entrar para acessar <span>→</span></a>
+                    </div>
+                </article>
+            {% else %}
+                <div class="empty-state">
+                    <strong>Nenhum curso publicado ainda.</strong>
+                    <span>Em breve novas trilhas estarão disponíveis.</span>
+                </div>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+
+<section class="section section-alt" id="como-funciona">
+    <div class="container">
+        <div class="section-head">
+            <span class="eyebrow">Como funciona</span>
+            <h2>Simples para quem ensina e para quem aprende</h2>
+        </div>
+        <div class="steps-grid">
+            <article class="step-card">
+                <span class="step-number">01</span>
+                <h3>Crie sua conta</h3>
+                <p>Alunos entram com um cadastro rápido; professores são convidados pela administração.</p>
+            </article>
+            <article class="step-card">
+                <span class="step-number">02</span>
+                <h3>Estude no seu ritmo</h3>
+                <p>Acesse aulas, materiais em PDF e responda às atividades diretamente na plataforma.</p>
+            </article>
+            <article class="step-card">
+                <span class="step-number">03</span>
+                <h3>Receba orientação</h3>
+                <p>O professor acompanha suas respostas e a IA sinaliza quem precisa de mais atenção.</p>
+            </article>
+        </div>
+    </div>
+</section>
+
+<section class="section" id="sobre">
+    <div class="container about-grid">
+        <div>
+            <span class="eyebrow">Sobre o projeto</span>
+            <h2>Educação em tecnologia com acompanhamento de verdade</h2>
+            <p>
+                <strong>C2W (Class to World)</strong> nasceu para tornar o ensino de robótica e
+                programação mais acessível e envolvente. Professores criam cursos, módulos e aulas;
+                alunos avançam no seu ritmo; e os dados de desempenho voltam para o professor em
+                forma de médias, previsões e agrupamentos de alunos.
+            </p>
+            <p>
+                É um projeto full stack em Python: interface Flask, banco SQLite e análises com
+                scikit-learn e matplotlib.
+            </p>
+            <div class="chip-row">
+                <span class="chip">Python</span>
+                <span class="chip">Flask</span>
+                <span class="chip">SQLite</span>
+                <span class="chip">scikit-learn</span>
+                <span class="chip">Matplotlib</span>
+            </div>
+        </div>
+        <div class="about-card">
+            <div class="stat-band">
+                <div><strong>3</strong><span>perfis de acesso</span></div>
+                <div><strong>IA</strong><span>análise de desempenho</span></div>
+                <div><strong>100%</strong><span>web e responsivo</span></div>
+            </div>
+            <div class="author-card">
+                <img class="author-photo" src="{{ url_for('static', filename='img/allan.jpeg') }}" alt="Foto de Allan Leal">
+                <div>
+                    <strong>Allan Leal</strong>
+                    <span>Lead Developer · Samsung Innovation Campus</span>
                 </div>
             </div>
         </div>
     </div>
+</section>
 
-    <footer class="footer mt-5">
-        <div class="text-center py-3">
-            <span>© 2024 C2W - Todos os direitos reservados.</span>
+<section class="section section-cta">
+    <div class="container cta-card">
+        <div>
+            <h2>Pronto para começar?</h2>
+            <p>Crie sua conta gratuita e acompanhe sua evolução aula a aula.</p>
         </div>
-    </footer>
-
-    <script src="https://code.jquery.com/jquery-3.5.1.slim.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.9.3/dist/umd/popper.min.js"></script>
-    <script src="https://maxcdn.bootstrapcdn.com/bootstrap/4.5.2/js/bootstrap.min.js"></script>
-</body>
-</html>
+        <a class="btn btn-primary btn-lg" href="{{ url_for('auth.cadastro') }}">Criar minha conta</a>
+    </div>
+</section>
+{% endblock %}

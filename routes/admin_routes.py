@@ -1,169 +1,164 @@
-from flask import Blueprint, render_template, session, redirect, url_for, request, flash, jsonify
-from models import get_db, find_user_by_id, get_cursos
-from hashlib import sha256
+"""Área do administrador: cursos, usuários e professores."""
 import sqlite3
-import os
-from werkzeug.utils import secure_filename
-import random
 
-admin_bp = Blueprint('admin', __name__)
+from flask import (
+    Blueprint,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 
-@admin_bp.route('/dashboard_admin')
+from decorators import role_required
+from models import (
+    count_usuarios_por_tipo,
+    create_curso,
+    create_user,
+    delete_curso,
+    delete_usuario,
+    find_user_by_id,
+    get_curso_by_id,
+    get_cursos,
+    list_usuarios,
+    update_curso,
+    update_usuario_tipo,
+)
+from security import IMAGE_EXTENSIONS, hash_password, save_upload
+
+admin_bp = Blueprint("admin", __name__)
+
+
+@admin_bp.route("/dashboard_admin")
+@role_required("admin")
 def dashboard_admin():
-    user_id = session.get("user")
-    if not user_id or session.get("tipo") != "admin":
-        return redirect(url_for('auth.login'))
+    return render_template(
+        "dashboard_admin.html",
+        user=find_user_by_id(session["user"]),
+        contagens=count_usuarios_por_tipo(),
+        cursos=get_cursos(),
+    )
 
-    user_info = find_user_by_id(user_id)
-    return render_template('dashboard_admin.html', user=user_info)
 
-@admin_bp.route('/dashboard_admin/criar_curso', methods=['GET', 'POST'])
+@admin_bp.route("/dashboard_admin/criar_curso", methods=["GET", "POST"])
+@role_required("admin")
 def criar_curso():
-    user_id = session.get("user")
-    if not user_id or session.get("tipo") != "admin":
-        return redirect(url_for('auth.login'))
-
-    if request.method == 'POST':
-        titulo = request.form['titulo']
-        descricao = request.form['descricao']
-        imagem = request.files.get('file')
-        UPLOAD_FOLDER = os.path.join('static', 'uploads')
-        try:
-            rand = str(random.randint(1,100))
-            filename = secure_filename(imagem.filename)
-            filepath = os.path.join(UPLOAD_FOLDER,rand+filename)
-            imagem.save(filepath)
-            imagem_nome = rand+filename
-        except Exception as e:
-                print(f"Erro ao salvar o arquivo: {e}", "error")
-                return redirect(url_for('admin.criar_curso'))
+    if request.method == "POST":
+        titulo = (request.form.get("titulo") or "").strip()
+        descricao = (request.form.get("descricao") or "").strip()
 
         if not titulo or not descricao:
-            return render_template("criar_curso.html", message="Todos os campos são obrigatórios!")
+            flash("Todos os campos são obrigatórios.", "error")
+            return redirect(url_for("admin.criar_curso"))
 
-        db = get_db()
-        db.execute('''
-            INSERT INTO cursos (nome, descricao, imagem) 
-            VALUES (?, ?, ?)
-        ''', (titulo, descricao,imagem_nome))
-        db.commit()
+        try:
+            imagem_nome = save_upload(request.files.get("file"), "cursos", IMAGE_EXTENSIONS)
+        except ValueError as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("admin.criar_curso"))
 
-        return redirect(url_for('admin.dashboard_admin'))
+        create_curso(titulo, descricao, imagem_nome)
+        flash("Curso criado com sucesso!", "success")
+        return redirect(url_for("admin.dashboard_admin"))
 
-    return render_template('criar_curso.html')
+    return render_template("criar_curso.html")
 
-@admin_bp.route('/dashboard_admin/gerenciar_cursos', methods=["GET", "POST"])
+
+@admin_bp.route("/dashboard_admin/gerenciar_cursos", methods=["GET"])
+@role_required("admin")
 def gerenciar_cursos():
-    if 'user' not in session or session['tipo'] != 'admin':
-        return redirect(url_for('auth.login'))
+    return render_template("gerenciar_curso.html", cursos=get_cursos())
 
-    try:
-        cursos = get_cursos()
-    except sqlite3.Error as e:
-        print(f"Erro ao buscar cursos: {e}", "error")
-        cursos = []
 
-    return render_template("gerenciar_curso.html", cursos=cursos)
-
-@admin_bp.route('/dashboard_admin/gerenciar_usuarios')
+@admin_bp.route("/dashboard_admin/gerenciar_usuarios")
+@role_required("admin")
 def gerenciar_usuarios():
-    user_id = session.get("user")
-    if not user_id or session.get("tipo") != "admin":
-        return redirect(url_for('auth.login'))
+    return render_template("gerenciar_usuarios.html", usuarios=list_usuarios())
 
-    try:
-        db = get_db()
-        usuarios = db.execute('SELECT id, nome, email, tipo FROM usuarios where tipo != "admin"').fetchall()
-        usuarios = [dict(id=user[0], nome=user[1], email=user[2], tipo=user[3]) for user in usuarios]
-    except sqlite3.Error as e:
-        print(f"Erro ao buscar usuários: {e}")
-        usuarios = []
 
-    return render_template('gerenciar_usuarios.html', usuarios=usuarios)
-
-@admin_bp.route('/dashboard_admin/alterar_usuario/<int:user_id>', methods=['POST'])
+@admin_bp.route("/dashboard_admin/alterar_usuario/<int:user_id>", methods=["POST"])
+@role_required("admin")
 def alterar_usuario(user_id):
-    if 'user' not in session or session['tipo'] != 'admin':
-        return redirect(url_for('auth.login'))
+    tipo = request.form.get("tipo")
+    if tipo not in ("aluno", "professor"):
+        flash("Tipo de usuário inválido.", "error")
+        return redirect(url_for("admin.gerenciar_usuarios"))
 
-    user_tipo = request.form['tipo']
-    db = get_db()
-    db.execute('''
-        UPDATE usuarios
-        SET tipo = ?
-        WHERE id = ?
-    ''', (user_tipo, user_id))
-    db.commit()
+    alvo = find_user_by_id(user_id)
+    if not alvo or alvo["tipo"] == "admin":
+        flash("Usuário não encontrado.", "error")
+        return redirect(url_for("admin.gerenciar_usuarios"))
 
-    flash("Tipo de usuário atualizado com sucesso.")
-    return redirect(url_for('admin.gerenciar_usuarios'))
+    update_usuario_tipo(user_id, tipo)
+    flash("Tipo de usuário atualizado com sucesso.", "success")
+    return redirect(url_for("admin.gerenciar_usuarios"))
 
-@admin_bp.route('/dashboard_admin/excluir_usuario/<int:user_id>', methods=['POST'])
+
+@admin_bp.route("/dashboard_admin/excluir_usuario/<int:user_id>", methods=["POST"])
+@role_required("admin")
 def excluir_usuario(user_id):
-    if 'user' not in session or session['tipo'] != 'admin':
-        return redirect(url_for('auth.login'))
+    alvo = find_user_by_id(user_id)
+    if not alvo or alvo["tipo"] == "admin" or user_id == session["user"]:
+        flash("Este usuário não pode ser excluído.", "error")
+        return redirect(url_for("admin.gerenciar_usuarios"))
 
-    db = get_db()
-    db.execute('DELETE FROM usuarios WHERE id = ?', (user_id,))
-    db.commit()
+    delete_usuario(user_id)
+    flash("Usuário excluído com sucesso.", "success")
+    return redirect(url_for("admin.gerenciar_usuarios"))
 
-    flash("Usuário excluído com sucesso.")
-    return redirect(url_for('admin.gerenciar_usuarios'))
-@admin_bp.route('/dashboard_admin/editar_curso/<int:curso_id>', methods=['POST',"GET"])
+
+@admin_bp.route("/dashboard_admin/editar_curso/<int:curso_id>", methods=["GET", "POST"])
+@role_required("admin")
 def editar_curso(curso_id):
-    if request.method == "POST":
-        novo_nome = request.form["nome"]
-        nova_descricao = request.form["descricao"]
-
-        db = get_db()
-        db.execute('''
-            UPDATE cursos
-            SET nome = ?, descricao = ?
-            WHERE id = ?
-        ''', (novo_nome, nova_descricao, curso_id))
-        db.commit()
-        
+    curso = get_curso_by_id(curso_id)
+    if not curso:
+        flash("Curso não encontrado.", "error")
         return redirect(url_for("admin.gerenciar_cursos"))
 
-    curso = get_curso_by_id(curso_id)
+    if request.method == "POST":
+        novo_nome = (request.form.get("nome") or "").strip()
+        nova_descricao = (request.form.get("descricao") or "").strip()
+        if not novo_nome or not nova_descricao:
+            flash("Nome e descrição são obrigatórios.", "error")
+            return redirect(url_for("admin.editar_curso", curso_id=curso_id))
+        update_curso(curso_id, novo_nome, nova_descricao)
+        flash("Curso atualizado com sucesso.", "success")
+        return redirect(url_for("admin.gerenciar_cursos"))
+
     return render_template("editar_curso.html", curso=curso)
 
-@admin_bp.route('/dashboard_admin/excluir_curso/<int:curso_id>', methods=["POST","GET"])
+
+@admin_bp.route("/dashboard_admin/excluir_curso/<int:curso_id>", methods=["POST"])
+@role_required("admin")
 def excluir_curso(curso_id):
-    db = get_db()
-    db.execute('DELETE FROM cursos WHERE id = ?', (curso_id,))
-    db.commit()
-    return redirect(url_for('admin.gerenciar_cursos'))
+    if not get_curso_by_id(curso_id):
+        flash("Curso não encontrado.", "error")
+    else:
+        delete_curso(curso_id)
+        flash("Curso excluído com sucesso.", "success")
+    return redirect(url_for("admin.gerenciar_cursos"))
 
-@admin_bp.route('/dashboard_admin/cadastrar_professor', methods=['GET', 'POST'])
+
+@admin_bp.route("/dashboard_admin/cadastrar_professor", methods=["GET", "POST"])
+@role_required("admin")
 def cadastrar_professor():
-    if 'user' not in session or session['tipo'] != 'admin':
-        return redirect(url_for('auth.login'))
+    if request.method == "POST":
+        nome = (request.form.get("nome") or "").strip()
+        email = (request.form.get("email") or "").strip()
+        senha = request.form.get("senha") or ""
 
-    if request.method == 'POST':
-        nome = request.form['nome']
-        email = request.form['email']
-        senha = request.form['senha']
-        
-        senha_hash = sha256(senha.encode('utf-8')).hexdigest() 
-        db = get_db()
+        if len(nome) < 3 or not email or len(senha) < 6:
+            flash("Preencha nome, email e uma senha com pelo menos 6 caracteres.", "error")
+            return redirect(url_for("admin.cadastrar_professor"))
+
         try:
-            db.execute('''
-                INSERT INTO usuarios (nome, email, senha, tipo)
-                VALUES (?, ?, ?, ?)
-            ''', (nome, email, senha_hash, 'professor'))
-            db.commit()
-            flash('Professor cadastrado com sucesso!')
-            return redirect(url_for('admin.gerenciar_usuarios'))
+            create_user(nome, email, hash_password(senha), "professor")
         except sqlite3.IntegrityError:
-            flash('Erro: o email já está em uso. Tente outro.')
-            return redirect(url_for('admin.cadastrar_professor'))
+            flash("Erro: o email já está em uso. Tente outro.", "error")
+            return redirect(url_for("admin.cadastrar_professor"))
 
-    return render_template('cadastrar_professor.html')
+        flash("Professor cadastrado com sucesso!", "success")
+        return redirect(url_for("admin.gerenciar_usuarios"))
 
-def get_curso_by_id(curso_id):
-    db = get_db()
-    curso = db.execute('SELECT id, nome, descricao FROM cursos WHERE id = ?', (curso_id,)).fetchone()
-    if curso:
-        return dict(id=curso[0], nome=curso[1], descricao=curso[2])
-    return None
+    return render_template("cadastrar_professor.html")

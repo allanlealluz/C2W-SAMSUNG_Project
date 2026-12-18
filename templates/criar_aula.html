@@ -1,0 +1,107 @@
+{% extends "app_base.html" %}
+
+{% block title %}Criar aula · C2W{% endblock %}
+
+{% block page_title %}Criar aula{% endblock %}
+{% block page_subtitle %}<p class="page-subtitle">Adicione uma nova aula a um módulo, com material e questões.</p>{% endblock %}
+
+{% block app_content %}
+<section class="panel panel-narrow">
+    <form action="{{ url_for('teacher.criar_aula') }}" method="POST" enctype="multipart/form-data" class="form">
+        {{ csrf_field() }}
+
+        <div class="form-row">
+            <div class="form-group">
+                <label class="form-label" for="curso_id">Curso</label>
+                <select class="form-control" id="curso_id" name="curso_id" required>
+                    <option value="">Selecione um curso</option>
+                    {% for curso in cursos %}
+                        <option value="{{ curso['id'] }}">{{ curso['nome'] }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="modulo_id">Módulo</label>
+                <select class="form-control" id="modulo_id" name="modulo_id" required disabled>
+                    <option value="">Selecione um curso primeiro</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label" for="titulo_aula">Título da aula</label>
+            <input class="form-control" type="text" id="titulo_aula" name="titulo" placeholder="Ex.: Introdução a sensores" required>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label" for="descricao_aula">Descrição</label>
+            <textarea class="form-control" id="descricao_aula" name="descricao" rows="3" placeholder="Um resumo curto do que será visto" required></textarea>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label" for="conteudo">Conteúdo da aula</label>
+            <textarea class="form-control" id="conteudo" name="conteudo" rows="6" placeholder="Explique o conteúdo principal..."></textarea>
+            <span class="form-hint">Você também pode anexar um arquivo abaixo.</span>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label">Questões</label>
+            <div id="questoes_container" class="stack stack-sm">
+                <input class="form-control" type="text" name="perguntas[]" placeholder="Escreva uma questão" required>
+            </div>
+            <button type="button" id="add_questao" class="btn btn-ghost btn-sm">+ Adicionar questão</button>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label" for="file">Material de apoio</label>
+            <input class="form-control-file" type="file" id="file" name="file" accept=".pdf, .doc, .docx, .txt, .md, .ppt, .pptx">
+            <span class="form-hint">Formatos aceitos: PDF, DOC/DOCX, TXT, MD, PPT/PPTX (até 16 MB).</span>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Criar aula</button>
+            <a href="{{ url_for('teacher.dashboard_professor') }}" class="btn btn-ghost">Cancelar</a>
+        </div>
+    </form>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const cursoSelect = document.getElementById('curso_id');
+    const moduloSelect = document.getElementById('modulo_id');
+
+    cursoSelect.addEventListener('change', async function () {
+        moduloSelect.innerHTML = '<option value="">Carregando...</option>';
+        moduloSelect.disabled = true;
+        if (!this.value) {
+            moduloSelect.innerHTML = '<option value="">Selecione um curso primeiro</option>';
+            return;
+        }
+        try {
+            const response = await fetch(`/api/get_modulos/${this.value}`);
+            const data = await response.json();
+            moduloSelect.innerHTML = '<option value="">Selecione um módulo</option>';
+            data.modulos.forEach((modulo) => {
+                const option = document.createElement('option');
+                option.value = modulo.id;
+                option.textContent = modulo.titulo;
+                moduloSelect.appendChild(option);
+            });
+            moduloSelect.disabled = false;
+        } catch (error) {
+            moduloSelect.innerHTML = '<option value="">Erro ao carregar módulos</option>';
+        }
+    });
+
+    document.getElementById('add_questao').addEventListener('click', function () {
+        const input = document.createElement('input');
+        input.className = 'form-control';
+        input.type = 'text';
+        input.name = 'perguntas[]';
+        input.placeholder = 'Escreva uma questão';
+        document.getElementById('questoes_container').appendChild(input);
+        input.focus();
+    });
+</script>
+{% endblock %}

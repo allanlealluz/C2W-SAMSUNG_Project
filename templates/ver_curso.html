@@ -1,0 +1,52 @@
+{% extends "app_base.html" %}
+
+{% block title %}{{ curso['nome'] }} · C2W{% endblock %}
+
+{% block page_title %}{{ curso['nome'] }}{% endblock %}
+{% block page_subtitle %}<p class="page-subtitle">{{ curso['descricao'] or 'Sem descrição.' }}</p>{% endblock %}
+{% block page_actions %}
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('student.dashboard_aluno') }}">← Meus cursos</a>
+{% endblock %}
+
+{% block app_content %}
+{% if modulos_com_aulas %}
+    <div class="stack">
+        {% for item in modulos_com_aulas %}
+            <details class="accordion" {% if loop.first %}open{% endif %}>
+                <summary class="accordion-summary">
+                    <div>
+                        <h2>{{ item.modulo['titulo'] }}</h2>
+                        <p>{{ item.modulo['descricao'] or 'Módulo do curso' }}</p>
+                    </div>
+                    <span class="badge badge-neutral">{{ item.aulas|length }} aula{% if item.aulas|length != 1 %}s{% endif %}</span>
+                </summary>
+                <div class="accordion-body">
+                    {% for aula in item.aulas %}
+                        <article class="lesson-row">
+                            <div class="lesson-info">
+                                <h3>{{ aula['titulo'] }}</h3>
+                                <p>{{ aula['descricao'] or 'Sem descrição.' }}</p>
+                            </div>
+                            <div class="lesson-actions">
+                                <span class="badge {% if aula['status_conclusao'] == 'Concluída' %}badge-success{% else %}badge-neutral{% endif %}">
+                                    {{ aula['status_conclusao'] }}
+                                </span>
+                                <a class="btn btn-primary btn-sm" href="{{ url_for('student.ver_aula', aula_id=aula['id']) }}">Abrir aula</a>
+                            </div>
+                        </article>
+                    {% else %}
+                        <div class="empty-state">
+                            <strong>Nenhuma aula neste módulo ainda.</strong>
+                        </div>
+                    {% endfor %}
+                </div>
+            </details>
+        {% endfor %}
+    </div>
+{% else %}
+    <div class="empty-state empty-state-lg">
+        <strong>Este curso ainda não tem módulos.</strong>
+        <span>Volte em breve para ver o novo conteúdo.</span>
+    </div>
+{% endif %}
+{% endblock %}

@@ -1,73 +1,75 @@
-<!DOCTYPE html>
-<html lang="pt-br">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dashboard do Admin</title>
-    <link rel="icon" href="{{url_for('static',filename='/img/C2W.png')}}">
-    <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{url_for('static',filename='/CSS/dashboard_admin.css')}}">
-</head>
-<body>
-    <nav class="navbar navbar-expand-lg navbar-dark fixed-top">
-        <a class="navbar-brand" href="#">C2W - Admin</a>
-        <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#navbarNav" aria-controls="navbarNav" aria-expanded="false" aria-label="Toggle navigation">
-            <span class="navbar-toggler-icon"></span>
-        </button>
-        <div class="collapse navbar-collapse" id="navbarNav">
-            <ul class="navbar-nav ml-auto">
-                <li class="nav-item"><a class="nav-link" href="/">Início</a></li>
-                <li class="nav-item"><a class="nav-link" href="/dashboard_admin">Dashboard</a></li>
-                <li class="nav-item"><a class="nav-link" href="/dashboard_admin/criar_curso">Criar Curso</a></li>
-                <li class="nav-item"><a class="nav-link" href="/dashboard_admin/gerenciar_usuarios">Gerenciar Usuários</a></li>
-                <li class="nav-item"><a class="nav-link" href="/logout">Sair</a></li>
-            </ul>
-        </div>
-    </nav>
+{% extends "app_base.html" %}
 
-    <div class="container container-custom text-center mt-5 pt-5">
-        <h1>Dashboard do Admin</h1>
-        <h2>Bem-vindo, {{user['nome']}}</h2>
+{% block title %}Visão geral · C2W{% endblock %}
 
-        <div class="mt-4">
-            <h3>Gerenciar Cursos e Usuários</h3>
-            <div class="row mt-3">
-                <div class="col-md-4">
-                    <div class="card">
-                        <div class="card-body">
-                            <h3 class="card-title">Adicionar Curso</h3>
-                            <p class="card-text">Clique aqui para adicionar um novo curso ao sistema.</p>
-                            <a href="/dashboard_admin/criar_curso" class="btn btn-primary">Criar Curso</a>
-                        </div>
-                    </div>
-                </div>
-                
-                <div class="col-md-4">
-                    <div class="card">
-                        <div class="card-body">
-                            <h3 class="card-title">Gerenciar Cursos</h3>
-                            <p class="card-text">Gerencie os cursos cadastrados e seus tópicos.</p>
-                            <a href="/dashboard_admin/gerenciar_cursos" class="btn btn-warning">Gerenciar Cursos</a>
-                        </div>
-                    </div>
-                </div>
+{% block page_title %}Olá, {{ user['nome'] }}{% endblock %}
+{% block page_subtitle %}<p class="page-subtitle">Gerencie cursos, usuários e professores da plataforma.</p>{% endblock %}
+{% block page_actions %}
+    <a class="btn btn-primary btn-sm" href="{{ url_for('admin.criar_curso') }}">+ Novo curso</a>
+{% endblock %}
 
-                <div class="col-md-4">
-                    <div class="card">
-                        <div class="card-body">
-                            <h3 class="card-title">Gerenciar Usuários</h3>
-                            <p class="card-text">Aqui você pode gerenciar usuários e professores.</p>
-                            <a href="/dashboard_admin/gerenciar_usuarios" class="btn btn-success">Gerenciar Usuários</a>
-                        </div>
-                    </div>
-                </div>
-            </div>
+{% block app_content %}
+<div class="stat-grid">
+    <div class="stat-card">
+        <span class="stat-label">Alunos</span>
+        <span class="stat-value">{{ contagens.get('aluno', 0) }}</span>
     </div>
+    <div class="stat-card">
+        <span class="stat-label">Professores</span>
+        <span class="stat-value">{{ contagens.get('professor', 0) }}</span>
+    </div>
+    <div class="stat-card">
+        <span class="stat-label">Cursos publicados</span>
+        <span class="stat-value">{{ cursos|length }}</span>
+    </div>
+</div>
 
-    <!-- Bootstrap JS and dependencies -->
-    <script src="https://code.jquery.com/jquery-3.5.1.slim.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.9.3/dist/umd/popper.min.js"></script>
-    <script src="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/js/bootstrap.min.js"></script>
-</body>
-</html>
+<section class="panel">
+    <div class="panel-head"><h2>Atalhos de administração</h2></div>
+    <div class="action-grid">
+        <a class="action-card" href="{{ url_for('admin.criar_curso') }}">
+            <strong>Adicionar curso</strong>
+            <span>Publique uma nova trilha</span>
+        </a>
+        <a class="action-card" href="{{ url_for('admin.gerenciar_cursos') }}">
+            <strong>Gerenciar cursos</strong>
+            <span>Edite ou exclua cursos existentes</span>
+        </a>
+        <a class="action-card" href="{{ url_for('admin.gerenciar_usuarios') }}">
+            <strong>Gerenciar usuários</strong>
+            <span>Altere perfis e remova contas</span>
+        </a>
+        <a class="action-card" href="{{ url_for('admin.cadastrar_professor') }}">
+            <strong>Cadastrar professor</strong>
+            <span>Convide um novo membro da equipe</span>
+        </a>
+    </div>
+</section>
+
+<section class="panel">
+    <div class="panel-head">
+        <h2>Cursos na plataforma</h2>
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('admin.gerenciar_cursos') }}">Gerenciar</a>
+    </div>
+    {% if cursos %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>Curso</th><th>Descrição</th></tr></thead>
+                <tbody>
+                    {% for curso in cursos %}
+                        <tr>
+                            <td><strong>{{ curso['nome'] }}</strong></td>
+                            <td class="muted">{{ curso['descricao'] or '—' }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="empty-state">
+            <strong>Nenhum curso criado ainda.</strong>
+            <span>Comece adicionando um curso.</span>
+        </div>
+    {% endif %}
+</section>
+{% endblock %}

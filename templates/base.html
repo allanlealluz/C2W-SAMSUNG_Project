@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}C2W · Class to World{% endblock %}</title>
+    <meta name="description" content="{% block description %}Plataforma de ensino de robótica e programação com acompanhamento de professores e análise de desempenho com IA.{% endblock %}">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <link rel="icon" href="{{ url_for('static', filename='img/C2W.png') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+    {% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+    <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
+    <header class="site-header">
+        <div class="container header-inner">
+            <a class="brand" href="{{ url_for('auth.index') }}" aria-label="C2W - página inicial">
+                <img class="brand-mark" src="{{ url_for('static', filename='img/C2W.png') }}" alt="">
+                <span class="brand-name">C2W<span class="brand-dot">.</span></span>
+            </a>
+
+            <button class="nav-toggle" type="button" aria-label="Abrir menu" aria-expanded="false" data-nav-toggle>
+                <span></span><span></span><span></span>
+            </button>
+
+            <nav class="site-nav" data-nav>
+                {% if session.get('user') %}
+                    {% if session.get('tipo') == 'admin' %}
+                        <a href="{{ url_for('admin.dashboard_admin') }}">Dashboard</a>
+                    {% elif session.get('tipo') == 'professor' %}
+                        <a href="{{ url_for('teacher.dashboard_professor') }}">Dashboard</a>
+                    {% else %}
+                        <a href="{{ url_for('student.dashboard_aluno') }}">Dashboard</a>
+                    {% endif %}
+                    <span class="nav-user">{{ session.get('nome') }}</span>
+                    <a class="btn btn-ghost btn-sm" href="{{ url_for('auth.logout') }}">Sair</a>
+                {% else %}
+                    <a href="{{ url_for('auth.index') }}#cursos">Cursos</a>
+                    <a href="{{ url_for('auth.index') }}#sobre">Sobre</a>
+                    <a href="{{ url_for('auth.login') }}">Entrar</a>
+                    <a class="btn btn-primary btn-sm" href="{{ url_for('auth.cadastro') }}">Criar conta</a>
+                {% endif %}
+            </nav>
+        </div>
+    </header>
+
+    <main id="conteudo">
+        {% include "_flash.html" %}
+        {% block content %}{% endblock %}
+    </main>
+
+    {% block footer %}
+    <footer class="site-footer">
+        <div class="container footer-inner">
+            <div class="footer-brand">
+                <img src="{{ url_for('static', filename='img/C2W.png') }}" alt="" width="28" height="28">
+                <span>C2W · Class to World</span>
+            </div>
+            <p>Feito com Flask, SQLite e scikit-learn · Samsung Innovation Campus</p>
+        </div>
+    </footer>
+    {% endblock %}
+
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

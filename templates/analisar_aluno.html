@@ -1,89 +1,74 @@
-<!DOCTYPE html>
-<html lang="pt">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Analisar Respostas</title>
-    <link rel="icon" href="{{ url_for('static', filename='/img/C2W.png') }}">
-    <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='/CSS/dashboard_professor.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='/CSS/analisar_aluno.css') }}">
-</head>
-<body>
-    <div class="main-container">
-        <div class="content-box">
-            <h1>Analisar Respostas do Aluno</h1>
+{% extends "app_base.html" %}
 
-            {% if not perguntas %}
-                <p class="text-center text-muted">Não há perguntas para analisar.</p>
-            {% else %}
-                {% for pergunta in perguntas %}
-                <div class="response-container">
-                    <h5 class="text-primary">Pergunta:</h5>
-                    <p class="font-weight-bold">{{ pergunta.pergunta_texto }}</p>
-                    <h6 class="text-secondary">Resposta do aluno:</h6>
-                    <p>{{ pergunta.resposta_texto }}</p>
-                    <form 
-                        method="POST" 
-                        action="{{ url_for('teacher.analisar_aluno', aluno_id=aluno_id) }}" 
-                        class="nota-form"
-                    >
-                        <input type="hidden" name="resposta_id" value="{{ pergunta.resposta_id }}">
-                        <div class="form-group">
-                            <label for="nota_{{ pergunta.resposta_id }}">Atribuir Nota:</label>
-                            <input 
-                                type="number" 
-                                id="nota_{{ pergunta.resposta_id }}" 
-                                name="nota" 
-                                class="form-control" 
-                                required 
-                                min="0" 
-                                max="10" 
-                                step="0.1"
-                            >
-                        </div>
-                        <button type="submit" class="btn btn-purple">Salvar Nota</button>
-                    </form>
-                </div>
-                <hr>
-                {% endfor %}
-            {% endif %}
-        </div>
+{% block title %}Analisar respostas · C2W{% endblock %}
+
+{% block page_title %}Analisar respostas{% endblock %}
+{% block page_subtitle %}<p class="page-subtitle">Atribua notas às respostas pendentes do aluno.</p>{% endblock %}
+{% block page_actions %}
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('teacher.avaliar_alunos') }}">← Voltar</a>
+{% endblock %}
+
+{% block app_content %}
+{% if not perguntas %}
+    <div class="empty-state empty-state-lg">
+        <strong>Não há respostas pendentes.</strong>
+        <span>Este aluno já teve todas as respostas avaliadas.</span>
     </div>
+{% else %}
+    <div class="stack">
+        {% for pergunta in perguntas %}
+            <article class="panel response-card">
+                <div class="response-head">
+                    <span class="badge badge-neutral">Resposta #{{ pergunta.resposta_id }}</span>
+                </div>
+                <h3 class="question-title">{{ pergunta.pergunta_texto }}</h3>
+                <div class="answer-box">
+                    <span class="answer-label">Resposta do aluno</span>
+                    <p>{{ pergunta.resposta_texto }}</p>
+                </div>
 
-    <script>
-        document.querySelectorAll('.nota-form').forEach(form => {
-            form.addEventListener('submit', async (event) => {
-                event.preventDefault();
-                const formData = new FormData(form);
+                <form method="POST" action="{{ url_for('teacher.analisar_aluno', aluno_id=aluno_id) }}" class="nota-form form-inline">
+                    {{ csrf_field() }}
+                    <input type="hidden" name="resposta_id" value="{{ pergunta.resposta_id }}">
+                    <div class="form-group">
+                        <label class="form-label" for="nota_{{ pergunta.resposta_id }}">Nota (0–10)</label>
+                        <input class="form-control" type="number" id="nota_{{ pergunta.resposta_id }}"
+                               name="nota" min="0" max="10" step="0.1" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Salvar nota</button>
+                </form>
+            </article>
+        {% endfor %}
+    </div>
+{% endif %}
+{% endblock %}
 
-                try {
-                    const response = await fetch(form.action, {
-                        method: 'POST',
-                        body: formData
-                    });
-
-                    const result = await response.json();
-
-                    if (result.redirect) {
-                        window.location.href = result.redirect;
-                    } else if (result.status) {
-                        alert(result.status);
-                        form.querySelector('button').disabled = true;
-                        form.querySelector('input').disabled = true;
-                    } else if (result.error) {
-                        alert(result.error);
-                    }
-                } catch (error) {
-                    console.error('Erro:', error);
-                    alert('Erro ao processar a nota.');
+{% block scripts %}
+<script>
+    document.querySelectorAll('.nota-form').forEach((form) => {
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const button = form.querySelector('button');
+            button.disabled = true;
+            try {
+                const response = await fetch(form.action, {method: 'POST', body: new FormData(form)});
+                const result = await response.json();
+                if (result.redirect) {
+                    window.location.href = result.redirect;
+                } else if (result.status) {
+                    form.closest('.response-card').classList.add('is-graded');
+                    form.querySelectorAll('input, button').forEach((field) => { field.disabled = true; });
+                    alert(result.status);
+                } else {
+                    alert(result.error || 'Erro ao salvar a nota.');
+                    button.disabled = false;
                 }
-            });
+            } catch (error) {
+                console.error(error);
+                alert('Erro ao processar a nota.');
+                button.disabled = false;
+            }
         });
-    </script>
-    <script src="https://code.jquery.com/jquery-3.5.1.slim.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.4.4/dist/umd/popper.min.js"></script>
-    <script src="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/js/bootstrap.min.js"></script>
-</body>
-</html>
+    });
+</script>
+{% endblock %}

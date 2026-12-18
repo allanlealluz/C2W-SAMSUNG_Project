@@ -1,61 +1,89 @@
-<!DOCTYPE html>
-<html lang="pt-br">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dashboard do Professor</title>
-    <link rel="icon" href="{{url_for('static',filename='/img/C2W.png')}}">
-    <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{url_for('static',filename='/CSS/dashboard_professor.css')}}">
-</head>
-<body>
-    <nav class="navbar navbar-expand-lg navbar-dark fixed-top">
-        <a class="navbar-brand" href="#">C2W</a>
-        <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#navbarNav" aria-controls="navbarNav" aria-expanded="false" aria-label="Toggle navigation">
-            <span class="navbar-toggler-icon"></span>
-        </button>
-        <div class="collapse navbar-collapse" id="navbarNav">
-            <ul class="navbar-nav ml-auto">
-                <li class="nav-item"><a class="nav-link" href="/">Início</a></li>
-                <li class="nav-item"><a class="nav-link" href="/criar_modulo">Criar Modulo</a></li>
-                <li class="nav-item"><a class="nav-link" href="/Criar_Aula">Criar Aula</a></li>
-                <li class="nav-item"><a class="nav-link" href="/dashboard_professor/avaliar_alunos">Avaliar alunos</a></li>
-                <li class="nav-item"><a class="nav-link" href="/dashboard_professor/feedbacks">Ver Feedbacks</a></li>
-                <li class="nav-item"><a class="nav-link" href="/dashboard_professor/analisar_desempenho">Desempenho</a></li>
-                <li class="nav-item"><a class="nav-link" href="/logout">Sair</a></li>
-            </ul>
-        </div>
-    </nav>
+{% extends "app_base.html" %}
 
-    <div class="container container-custom text-center mt-5">
-        <h1>Dashboard do Professor</h1>
-        <h2>Bem-vindo, {{user['nome']}}</h2>
+{% block title %}Visão geral · C2W{% endblock %}
 
-        <div class="mt-4">
-            <h3>Desempenho dos Alunos</h3>
-            <table class="table table-bordered mt-3">
-                <thead class="thead-dark">
-                    <tr>
-                        <th>Aluno</th>
-                        <th>Média das Notas</th>
-                    </tr>
+{% block page_title %}Olá, {{ user['nome'] }}{% endblock %}
+{% block page_subtitle %}<p class="page-subtitle">Panorama rápido da sua turma e atalhos de trabalho.</p>{% endblock %}
+{% block page_actions %}
+    <a class="btn btn-primary btn-sm" href="{{ url_for('teacher.criar_aula') }}">+ Nova aula</a>
+{% endblock %}
+
+{% block app_content %}
+<div class="stat-grid">
+    <div class="stat-card">
+        <span class="stat-label">Alunos acompanhados</span>
+        <span class="stat-value">{{ alunos|length }}</span>
+    </div>
+    <div class="stat-card">
+        <span class="stat-label">Média geral da turma</span>
+        <span class="stat-value">{{ media_geral }}</span>
+    </div>
+    <div class="stat-card">
+        <span class="stat-label">Alunos com notas</span>
+        <span class="stat-value">{{ total_com_notas }}</span>
+    </div>
+</div>
+
+<section class="panel">
+    <div class="panel-head">
+        <h2>Desempenho dos alunos</h2>
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('teacher.ver_feedbacks') }}">Ver feedbacks</a>
+    </div>
+
+    {% if alunos %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr><th>Aluno</th><th>Média das notas</th><th></th></tr>
                 </thead>
                 <tbody>
                     {% for aluno in alunos %}
                         <tr>
-                            <td>{{ aluno['nome'] }}</td>
-                            <td>{{ aluno['media'] | round(2) }}</td>
+                            <td><strong>{{ aluno['nome'] }}</strong></td>
+                            <td>
+                                {% if aluno['media'] is number %}
+                                    <span class="badge {% if aluno['media'] >= 7 %}badge-success{% elif aluno['media'] >= 5 %}badge-warning{% else %}badge-danger{% endif %}">
+                                        {{ aluno['media'] }}
+                                    </span>
+                                {% else %}
+                                    <span class="badge badge-neutral">Sem respostas</span>
+                                {% endif %}
+                            </td>
+                            <td class="cell-right">
+                                <a class="link-arrow" href="{{ url_for('teacher.analisar_aluno', aluno_id=aluno['id']) }}">Analisar <span>→</span></a>
+                            </td>
                         </tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
-    </div>
+    {% else %}
+        <div class="empty-state">
+            <strong>Nenhum aluno cadastrado ainda.</strong>
+            <span>Quando os alunos se cadastrarem, eles aparecem aqui.</span>
+        </div>
+    {% endif %}
+</section>
 
-    <!-- Bootstrap JS and dependencies -->
-    <script src="https://code.jquery.com/jquery-3.5.1.slim.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.9.3/dist/umd/popper.min.js"></script>
-    <script src="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/js/bootstrap.min.js"></script>
-</body>
-</html>
+<section class="panel">
+    <div class="panel-head"><h2>Atalhos</h2></div>
+    <div class="action-grid">
+        <a class="action-card" href="{{ url_for('teacher.criar_modulo') }}">
+            <strong>Criar módulo</strong>
+            <span>Organize o conteúdo de um curso</span>
+        </a>
+        <a class="action-card" href="{{ url_for('teacher.criar_aula') }}">
+            <strong>Criar aula</strong>
+            <span>Adicione material, PDF e questões</span>
+        </a>
+        <a class="action-card" href="{{ url_for('teacher.avaliar_alunos') }}">
+            <strong>Avaliar alunos</strong>
+            <span>Corrija respostas pendentes</span>
+        </a>
+        <a class="action-card" href="{{ url_for('teacher.analisar_desempenho') }}">
+            <strong>Analisar desempenho</strong>
+            <span>Gráficos, clusters e previsões</span>
+        </a>
+    </div>
+</section>
+{% endblock %}

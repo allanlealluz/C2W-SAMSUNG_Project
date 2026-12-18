@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% macro nav_link(endpoint, label, href) -%}
+    <a class="sidebar-link {% if request.endpoint == endpoint %}is-active{% endif %}" href="{{ href }}">{{ label }}</a>
+{%- endmacro %}
+
+{% block body_class %}app-page{% endblock %}
+
+{% block content %}
+<div class="container app-layout">
+    <aside class="sidebar" data-sidebar>
+        <div class="sidebar-profile">
+            <div class="avatar">{{ session.get('nome', '?')[:1]|upper }}</div>
+            <div class="sidebar-profile-info">
+                <strong>{{ session.get('nome') }}</strong>
+                <span class="badge badge-neutral">
+                    {% if session.get('tipo') == 'admin' %}Administrador
+                    {% elif session.get('tipo') == 'professor' %}Professor
+                    {% else %}Aluno{% endif %}
+                </span>
+            </div>
+        </div>
+
+        <nav class="sidebar-nav" aria-label="Navegação principal">
+            {% if session.get('tipo') == 'aluno' %}
+                {{ nav_link('student.dashboard_aluno', 'Meus cursos', url_for('student.dashboard_aluno')) }}
+                {{ nav_link('student.progresso_aluno', 'Meu progresso', url_for('student.progresso_aluno')) }}
+            {% elif session.get('tipo') == 'professor' %}
+                {{ nav_link('teacher.dashboard_professor', 'Visão geral', url_for('teacher.dashboard_professor')) }}
+                {{ nav_link('teacher.criar_modulo', 'Criar módulo', url_for('teacher.criar_modulo')) }}
+                {{ nav_link('teacher.criar_aula', 'Criar aula', url_for('teacher.criar_aula')) }}
+                {{ nav_link('teacher.avaliar_alunos', 'Avaliar alunos', url_for('teacher.avaliar_alunos')) }}
+                {{ nav_link('teacher.ver_feedbacks', 'Feedbacks', url_for('teacher.ver_feedbacks')) }}
+                {{ nav_link('teacher.analisar_desempenho', 'Desempenho', url_for('teacher.analisar_desempenho')) }}
+            {% elif session.get('tipo') == 'admin' %}
+                {{ nav_link('admin.dashboard_admin', 'Visão geral', url_for('admin.dashboard_admin')) }}
+                {{ nav_link('admin.criar_curso', 'Criar curso', url_for('admin.criar_curso')) }}
+                {{ nav_link('admin.gerenciar_cursos', 'Gerenciar cursos', url_for('admin.gerenciar_cursos')) }}
+                {{ nav_link('admin.gerenciar_usuarios', 'Gerenciar usuários', url_for('admin.gerenciar_usuarios')) }}
+                {{ nav_link('admin.cadastrar_professor', 'Cadastrar professor', url_for('admin.cadastrar_professor')) }}
+            {% endif %}
+        </nav>
+
+        <a class="sidebar-logout" href="{{ url_for('auth.logout') }}">Sair da conta</a>
+    </aside>
+
+    <section class="app-main">
+        <header class="page-header">
+            <div class="page-heading">
+                {% block eyebrow %}{% endblock %}
+                <h1>{% block page_title %}{% endblock %}</h1>
+                {% block page_subtitle %}{% endblock %}
+            </div>
+            <div class="page-actions">{% block page_actions %}{% endblock %}</div>
+        </header>
+
+        {% block app_content %}{% endblock %}
+    </section>
+</div>
+{% endblock %}
+
+{% block footer %}{% endblock %}

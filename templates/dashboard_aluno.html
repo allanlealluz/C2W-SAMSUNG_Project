@@ -1,86 +1,84 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dashboard do Aluno</title>
-    <link rel="icon" href="{{ url_for('static', filename='img/C2W.png') }}">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='CSS/dashboard_aluno.css') }}">
-</head>
-<body>
+{% extends "app_base.html" %}
 
-<nav class="navbar navbar-expand-lg navbar-dark">
-    <div class="container-fluid">
-        <a class="navbar-brand" href="#">C2W - Aluno</a>
-        <div class="collapse navbar-collapse" id="navbarNav">
-            <ul class="navbar-nav">
-                <li class="nav-item">
-                    <a class="nav-link" href="/progresso_aluno">Progresso</a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link" href="/logout">Sair</a>
-                </li>
-            </ul>
-        </div>
+{% block title %}Meus cursos · C2W{% endblock %}
+
+{% block page_title %}Olá, {{ user['nome'] }} 👋{% endblock %}
+{% block page_subtitle %}<p class="page-subtitle">Acompanhe seus cursos e descubra novas trilhas.</p>{% endblock %}
+
+{% block app_content %}
+<div class="stat-grid">
+    <div class="stat-card">
+        <span class="stat-label">Cursos em andamento</span>
+        <span class="stat-value">{{ cursos_inscritos|length }}</span>
     </div>
-</nav>
-
-<div class="container mt-4">
-    <h1 class="text-center">Bem-vindo, {{ user["nome"] }}!</h1>
-    <p class="text-center">Veja seus cursos e inscreva-se em novos cursos disponíveis.</p>
-
-    <!-- Cursos Inscritos -->
-    <div class="row mt-5">
-        <div class="col-12">
-            <h2 class="text-center">Cursos Inscritos</h2>
-            <div class="row">
-                {% if cursos_inscritos %}
-                    {% for curso in cursos_inscritos %}
-                        <div class="col-lg-6 col-md-12">
-                            <div class="card mb-3">
-                                <div class="card-body">
-                                    <h3 class="card-title">{{ curso['nome'] }}</h3>
-                                    <p class="card-text">{{ curso['descricao'] }}</p>
-                                    <a href="ver_curso/{{ curso['id'] }}" class="btn btn-primary">Acessar Curso</a>
-                                </div>
-                            </div>
-                        </div>
-                    {% endfor %}
-                {% else %}
-                    <p class="text-center">Você ainda não está inscrito em nenhum curso.</p>
-                {% endif %}
-            </div>
-        </div>
+    <div class="stat-card">
+        <span class="stat-label">Cursos disponíveis</span>
+        <span class="stat-value">{{ cursos_disponiveis|length }}</span>
     </div>
-
-    <!-- Cursos Disponíveis para Inscrição -->
-    <div class="row mt-5">
-        <div class="col-12">
-            <h2 class="text-center">Cursos Disponíveis para Inscrição</h2>
-            <div class="row">
-                {% if cursos_disponiveis %}
-                    {% for curso in cursos_disponiveis %}
-                        <div class="col-lg-6 col-md-12">
-                            <div class="card mb-3">
-                                <div class="card-body">
-                                    <h3 class="card-title">{{ curso['nome'] }}</h3>
-                                    <p class="card-text">{{ curso['descricao'] }}</p>
-                                    <form action="inscrever_curso/{{curso['id']}}" method="post">
-                                        <button type="submit" class="btn btn-success">Inscrever-se</button>
-                                    </form>
-                                </div>
-                            </div>
-                        </div>
-                    {% endfor %}
-                {% else %}
-                    <p class="text-center">Não há cursos disponíveis para inscrição no momento.</p>
-                {% endif %}
-            </div>
-        </div>
+    <div class="stat-card">
+        <span class="stat-label">Progresso</span>
+        <span class="stat-value"><a class="stat-link" href="{{ url_for('student.progresso_aluno') }}">Ver detalhes →</a></span>
     </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/js/bootstrap.bundle.min.js"></script>
-</body>
-</html>
+<section class="panel">
+    <div class="panel-head">
+        <h2>Meus cursos</h2>
+        <span class="badge badge-neutral">{{ cursos_inscritos|length }}</span>
+    </div>
+
+    <div class="course-grid course-grid-compact">
+        {% for curso in cursos_inscritos %}
+            <article class="course-card">
+                {% if curso['imagem'] %}
+                    <img class="course-cover-img" src="{{ url_for('static', filename='uploads/' + curso['imagem']) }}" alt="Capa do curso {{ curso['nome'] }}">
+                {% else %}
+                    <div class="course-cover">{{ curso['nome'][:2]|upper }}</div>
+                {% endif %}
+                <div class="course-body">
+                    <h3>{{ curso['nome'] }}</h3>
+                    <p>{{ curso['descricao'] or 'Sem descrição.' }}</p>
+                    <a class="btn btn-primary btn-sm" href="{{ url_for('student.ver_curso', curso_id=curso['id']) }}">Acessar curso</a>
+                </div>
+            </article>
+        {% else %}
+            <div class="empty-state">
+                <strong>Você ainda não está inscrito em nenhum curso.</strong>
+                <span>Escolha um curso disponível abaixo para começar.</span>
+            </div>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="panel">
+    <div class="panel-head">
+        <h2>Cursos disponíveis</h2>
+        <span class="badge badge-neutral">{{ cursos_disponiveis|length }}</span>
+    </div>
+
+    <div class="course-grid course-grid-compact">
+        {% for curso in cursos_disponiveis %}
+            <article class="course-card">
+                {% if curso['imagem'] %}
+                    <img class="course-cover-img" src="{{ url_for('static', filename='uploads/' + curso['imagem']) }}" alt="Capa do curso {{ curso['nome'] }}">
+                {% else %}
+                    <div class="course-cover">{{ curso['nome'][:2]|upper }}</div>
+                {% endif %}
+                <div class="course-body">
+                    <h3>{{ curso['nome'] }}</h3>
+                    <p>{{ curso['descricao'] or 'Sem descrição.' }}</p>
+                    <form method="post" action="{{ url_for('student.inscrever_curso', curso_id=curso['id']) }}">
+                        {{ csrf_field() }}
+                        <button type="submit" class="btn btn-secondary btn-sm">Inscrever-se</button>
+                    </form>
+                </div>
+            </article>
+        {% else %}
+            <div class="empty-state">
+                <strong>Nenhum curso novo disponível.</strong>
+                <span>Você já está em todos os cursos publicados.</span>
+            </div>
+        {% endfor %}
+    </div>
+</section>
+{% endblock %}
